@@ -1,3 +1,4 @@
+import { NgClass } from '@angular/common';
 import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output, computed, signal } from '@angular/core';
 
 import { SelectionSideNavComponent } from '../../../../shared/components/selection-side-nav/selection-side-nav.component';
@@ -9,10 +10,10 @@ import { OPERARIOS_DISPONIBLES, OperarioAcondicionamiento } from '../models/acon
 @Component({
   selector: 'siaf-asignar-operario-panel',
   standalone: true,
-  imports: [SelectionSideNavComponent, CheckboxComponent, SwitchComponent],
+  imports: [NgClass, SelectionSideNavComponent, CheckboxComponent, SwitchComponent],
   template: `
     <siaf-selection-side-nav
-      title="Asignar operario"
+      [title]="'Asignar operario'"
       mode="multiple"
       [open]="abierto()"
       [customTable]="true"
@@ -46,7 +47,7 @@ import { OPERARIOS_DISPONIBLES, OperarioAcondicionamiento } from '../models/acon
           </thead>
           <tbody>
             @for (o of visibles(); track o.codigo) {
-              <tr class="siaf-table-row">
+              <tr class="siaf-table-row" [ngClass]="marcados().includes(o.codigo) ? 'bg-[var(--sys-color-bg-states-light-selected)]!' : ''">
                 <td class="siaf-table-td">
                   <siaf-checkbox class="[&_label>span]:sr-only" [label]="'Seleccionar a ' + o.nombre" [checked]="marcados().includes(o.codigo)" (checkedChange)="marcar(o.codigo, $event)" />
                 </td>

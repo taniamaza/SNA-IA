@@ -8,23 +8,6 @@ export interface OperarioAcondicionamiento {
   lider: boolean;
 }
 
-/** Fila de la bandeja: una lista de acondicionamiento o un pedido ya extraído, con sus operarios. */
-export interface FilaAcondicionamiento {
-  id: string;
-  codigo: string;
-  /** Operario líder (lista) o tipo de pedido. */
-  segundo: string;
-  /** Pedido de la lista o prioridad del pedido. */
-  tercero: string;
-  /** «3 operarios» en los pedidos; vacío en la lista. */
-  destino: string;
-  bienes: number;
-  fecha: string;
-  estado: 'En proceso' | 'Extraído';
-  tipo: 'lista' | 'pedido';
-  operarios: OperarioAcondicionamiento[];
-}
-
 const OPERARIOS_LISTA: OperarioAcondicionamiento[] = [
   { codigo: 'OP-001', nombre: 'Argandoña Vásquez, Gianmarco', lider: true },
   { codigo: 'OP-002', nombre: 'Pérez Saravia, José Alberto', lider: false },
@@ -43,12 +26,13 @@ export const OPERARIOS_DISPONIBLES: Omit<OperarioAcondicionamiento, 'lider'>[] =
   { codigo: 'OP-004', nombre: 'Fernández Solís, Carlos Felipe' },
 ];
 
-export const FILAS_ACONDICIONAMIENTO: FilaAcondicionamiento[] = [
-  { id: 'lista-1', codigo: '2026-PAA-R-003', segundo: 'Argandoña Vásquez, Gianmarco', tercero: '2026-PAA-R-003', destino: '', bienes: 5, fecha: '', estado: 'En proceso', tipo: 'lista', operarios: OPERARIOS_LISTA },
-  { id: 'pedido-1', codigo: '2026-PAA-R-002', segundo: 'Regular', tercero: 'Alta', destino: '3 operarios', bienes: 2, fecha: '13/05/2026', estado: 'Extraído', tipo: 'pedido', operarios: OPERARIOS_PEDIDO },
-  { id: 'pedido-2', codigo: '2026-PAA-D-002', segundo: 'Devolución', tercero: 'Media', destino: '3 operarios', bienes: 2, fecha: '13/05/2026', estado: 'Extraído', tipo: 'pedido', operarios: OPERARIOS_PEDIDO },
-  { id: 'pedido-3', codigo: '2026-OS-R-002', segundo: 'Rechazo', tercero: 'Baja', destino: '3 operarios', bienes: 1, fecha: '13/05/2026', estado: 'Extraído', tipo: 'pedido', operarios: OPERARIOS_PEDIDO },
-];
+/** Operarios del documento de muestra que ya está grabado, por pedido. */
+export const OPERARIOS_GRABADOS: Record<string, OperarioAcondicionamiento[]> = {
+  '2026-PAA-R-003': OPERARIOS_LISTA,
+  '2026-PAA-R-002': OPERARIOS_PEDIDO,
+  '2026-PAA-D-002': OPERARIOS_PEDIDO,
+  '2026-OS-R-002': OPERARIOS_PEDIDO,
+};
 
 export interface BienPedido {
   codigo: string;
