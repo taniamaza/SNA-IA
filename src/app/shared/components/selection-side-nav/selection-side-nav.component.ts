@@ -65,6 +65,8 @@ export type SelectionMode = 'single' | 'multiple';
  *   padre pagina y decide qué cuenta como «todo seleccionado».
  * - Con `disabledIds` para mostrar registros que no se pueden elegir, como las clases de ajuste ya usadas por un tipo de
  *   asiento (RN-012).
+ * - Con `detailOpen` y contenido `panelDetail` para ver el detalle de una fila sin salir del panel (pedidos a
+ *   acondicionar).
  * - Con `customTable` cuando la tabla no es plana: periodos del asiento de ajuste y de la apertura contable, eventos
  *   del catálogo de eventos contables.
  * @evitar
@@ -116,21 +118,25 @@ export type SelectionMode = 'single' | 'multiple';
         <aside
           class="flex h-screen w-full flex-col overflow-hidden bg-surface shadow-siaf-lg lg:rounded-l-siaf-md"
           [siafFoco]="open"
-          (siafFocoEscape)="onCloseRequested()"
+          (siafFocoEscape)="onEscape()"
           (click)="$event.stopPropagation()"
         >
+          <div class="flex min-h-0 flex-1">
+          <div class="flex min-w-0 flex-1 flex-col">
           <header class="flex h-14 shrink-0 items-center gap-siaf-xs px-siaf-md">
             <h2 class="m-0 flex-1 text-base font-bold uppercase leading-normal text-text">
               {{ title }}
             </h2>
-            <button
-              class="inline-flex size-10 items-center justify-center rounded-siaf-md text-text transition hover:bg-surface-muted"
-              type="button"
-              [attr.aria-label]="'Cerrar ' + title"
-              (click)="onCloseRequested()"
-            >
-              <siaf-icon name="close" [size]="24" />
-            </button>
+            @if (!detailOpen) {
+              <button
+                class="inline-flex size-10 items-center justify-center rounded-siaf-md text-text transition hover:bg-surface-muted"
+                type="button"
+                [attr.aria-label]="'Cerrar ' + title"
+                (click)="onCloseRequested()"
+              >
+                <siaf-icon name="close" [size]="24" />
+              </button>
+            }
           </header>
 
           <div class="min-h-0 flex-1 overflow-y-auto px-siaf-md py-siaf-md">
@@ -263,6 +269,27 @@ export type SelectionMode = 'single' | 'multiple';
               </div>
             }
           </div>
+          </div>
+
+          @if (detailOpen) {
+            <section class="flex w-1/2 min-w-0 flex-col border-l border-[var(--sys-color-divider-default)]" [attr.aria-label]="detailTitle">
+              <header class="flex h-14 shrink-0 items-center gap-siaf-xs px-siaf-md">
+                <h3 class="m-0 flex-1 text-base font-bold uppercase leading-normal text-text">{{ detailTitle }}</h3>
+                <button
+                  class="inline-flex size-10 items-center justify-center rounded-siaf-md text-text transition hover:bg-surface-muted"
+                  type="button"
+                  [attr.aria-label]="'Cerrar ' + detailTitle"
+                  (click)="detailClosed.emit()"
+                >
+                  <siaf-icon name="close" [size]="24" />
+                </button>
+              </header>
+              <div class="min-h-0 flex-1 overflow-y-auto px-siaf-md py-siaf-md">
+                <ng-content select="[panelDetail]" />
+              </div>
+            </section>
+          }
+          </div>
 
           <footer class="flex shrink-0 items-center justify-end gap-siaf-xs px-siaf-md py-siaf-sm">
             <siaf-button variant="secondary" (click)="onCancel()">{{ cancelLabel }}</siaf-button>
@@ -321,6 +348,15 @@ export class SelectionSideNavComponent<T = Record<string, unknown>> implements O
    * el padre; usa `selectedIds` para controlar el disabled de Aceptar.
    */
   @Input() customTable = false;
+  /**
+   * Abre una segunda columna a la derecha con el contenido marcado `panelDetail` (el detalle de una fila). Mientras
+   * está abierta, su X reemplaza a la del panel y Escape la cierra primero.
+   */
+  @Input() detailOpen = false;
+  /** Título de la columna de detalle. */
+  @Input() detailTitle = 'Detalle';
+  /** La columna de detalle pide cerrarse. */
+  @Output() detailClosed = new EventEmitter<void>();
   /** Si Aceptar exige al menos 1 selección. Default: true. */
   @Input() requireSelection = true;
   /** Etiquetas de botones (i18n-friendly). */
@@ -427,6 +463,11 @@ export class SelectionSideNavComponent<T = Record<string, unknown>> implements O
 
   onCancel(): void {
     this.closed.emit();
+  }
+
+  onEscape(): void {
+    if (this.detailOpen) this.detailClosed.emit();
+    else this.onCloseRequested();
   }
 
   onCloseRequested(): void {

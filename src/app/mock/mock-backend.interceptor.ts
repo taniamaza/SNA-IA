@@ -149,6 +149,15 @@ const tiposDocumento: Manejador = () => ok([
     accionesPermitidas: [{ tipoAccion: 'creacion' }],
     proceso: { codigo: 'extraccion-bienes', nombre: 'Extracción de bienes', modulo: 'almacenes' },
   },
+  {
+    id: 'td-acon',
+    codigo: 'ACON',
+    nombre: 'Acondicionamiento de bienes',
+    modulo: 'almacenes',
+    esActivo: true,
+    accionesPermitidas: [{ tipoAccion: 'creacion' }],
+    proceso: { codigo: 'acondicionamiento-bienes', nombre: 'Acondicionamiento de bienes', modulo: 'almacenes' },
+  },
 ]);
 
 // ─── Notificaciones ────────────────────────────────────────────────

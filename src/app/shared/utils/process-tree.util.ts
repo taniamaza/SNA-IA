@@ -42,6 +42,8 @@ export interface ProcessMenuNode {
  *   - procesos-postor
  *   - pagos-devoluciones-postor
  *   - extraccion-bienes
+ *   - acondicionamiento-bienes
+ *   - despacho-entrega-bienes
  */
 export const DEFAULT_PROCESS_TREE: ProcessMenuNode[] = [
   {
@@ -81,6 +83,8 @@ export const DEFAULT_PROCESS_TREE: ProcessMenuNode[] = [
     expanded: true,
     children: [
       { id: 'extraccion-bienes', label: 'Extracción de bienes', moduleRoute: '/procesos/extraccion-bienes' },
+      { id: 'acondicionamiento-bienes', label: 'Acondicionamiento de bienes', moduleRoute: '/procesos/acondicionamiento-bienes' },
+      { id: 'despacho-entrega-bienes', label: 'Despacho y entrega de bienes', comingSoon: true },
     ],
   },
 ];
