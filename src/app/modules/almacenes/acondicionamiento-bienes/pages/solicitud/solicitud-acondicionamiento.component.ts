@@ -22,7 +22,6 @@ import { SideNavComponent } from '../../../../../shared/ui/side-nav/side-nav.com
 import { SnackbarComponent } from '../../../../../shared/ui/snackbar/snackbar.component';
 import { StatusTagComponent } from '../../../../../shared/ui/status-tag/status-tag.component';
 import { SummaryCardComponent, SummaryCardField } from '../../../../../shared/ui/summary-card/summary-card.component';
-import { TagComponent } from '../../../../../shared/ui/tag/tag.component';
 import { TooltipDirective } from '../../../../../shared/ui/tooltip/tooltip.directive';
 import { AsignarOperarioPanelComponent } from '../../components/asignar-operario-panel.component';
 import { DetallePedidoComponent } from '../../components/detalle-pedido.component';
@@ -68,7 +67,6 @@ interface Paginacion {
     CheckboxComponent,
     IconComponent,
     StatusTagComponent,
-    TagComponent,
     TooltipDirective,
     SelectionSideNavComponent,
     DetallePedidoComponent,
@@ -107,7 +105,7 @@ interface Paginacion {
         }
 
         @if (seleccion().length === 0) {
-          <siaf-solicitude-form-card title="Registro de pedidos extraídos">
+          <siaf-solicitude-form-card title="Pedidos para acondicionar">
             <span card-actions>
               <siaf-button variant="filled" size="md" icon="search" [iconOnly]="true" ariaLabel="Seleccionar pedido" (click)="abrirPanel()" />
             </span>
@@ -126,7 +124,7 @@ interface Paginacion {
           </siaf-solicitude-form-card>
         }
 
-        <siaf-solicitude-form-card [title]="aprobada() ? 'Pedidos a acondicionar' : 'Registro de pedidos extraídos'">
+        <siaf-solicitude-form-card [title]="aprobada() ? 'Pedidos a acondicionar' : 'Pedidos para acondicionar'">
           @if (editable()) {
             <span card-actions>
               <siaf-button variant="filled" size="md" icon="search" [iconOnly]="true" ariaLabel="Seleccionar pedido" (click)="abrirPanel()" />
@@ -216,11 +214,23 @@ interface Paginacion {
                     <td class="siaf-table-td">{{ p.tipo }}</td>
                     <td class="siaf-table-td">{{ p.prioridad }}</td>
                     <td class="siaf-table-td text-center">
-                      <siaf-tag size="small">{{ etiquetaOperarios(p.codigo) }}</siaf-tag>
+                      @if (operariosDe(p.codigo).length) {
+                        <button
+                          class="inline-flex cursor-pointer rounded-siaf-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--sys-color-border-states-focus)]"
+                          type="button"
+                          [attr.aria-expanded]="expandidas().includes(p.codigo)"
+                          [attr.aria-label]="etiquetaOperarios(p.codigo) + ': ' + (expandidas().includes(p.codigo) ? 'ocultar' : 'ver') + ' los de ' + p.codigo"
+                          (click)="alternar(p.codigo)"
+                        >
+                          <siaf-status-tag tone="info" appearance="soft" size="small">{{ etiquetaOperarios(p.codigo) }}</siaf-status-tag>
+                        </button>
+                      } @else {
+                        <siaf-status-tag tone="default" appearance="soft" size="small">{{ etiquetaOperarios(p.codigo) }}</siaf-status-tag>
+                      }
                     </td>
                     <td class="siaf-table-td text-center">{{ porAcondicionar(bienesDe(p)) }} de {{ bienesDe(p).length }}</td>
                     <td class="siaf-table-td">{{ p.fecha }}</td>
-                    <td class="siaf-table-td"><siaf-status-tag tone="info" appearance="soft" size="small">Extraído</siaf-status-tag></td>
+                    <td class="siaf-table-td"><siaf-status-tag tone="default" appearance="soft" size="small">Extraído</siaf-status-tag></td>
                     <td class="siaf-table-td siaf-table-sticky-cell bg-surface!">
                       <span class="inline-flex items-center">
                         <span siafTooltip="Ver detalle del pedido">
@@ -345,7 +355,7 @@ interface Paginacion {
                   <td class="siaf-table-td">{{ p.prioridad }}</td>
                   <td class="siaf-table-td text-center">{{ porAcondicionar(bienesDe(p)) }} de {{ bienesDe(p).length }}</td>
                   <td class="siaf-table-td">{{ p.fecha }}</td>
-                  <td class="siaf-table-td"><siaf-status-tag tone="info" appearance="soft" size="small">Extraído</siaf-status-tag></td>
+                  <td class="siaf-table-td"><siaf-status-tag tone="default" appearance="soft" size="small">Extraído</siaf-status-tag></td>
                   <td class="siaf-table-td siaf-table-sticky-cell bg-surface!" (click)="$event.stopPropagation()">
                     <span siafTooltip="Ver detalle del pedido">
                       <siaf-button variant="text" size="sm" icon="visibility" [iconOnly]="true" [ariaLabel]="'Ver el pedido ' + p.codigo" (click)="detalle.set(p)" />
@@ -503,7 +513,7 @@ export class SolicitudAcondicionamientoComponent {
   readonly marcadas = signal<string[]>([]);
   readonly expandidas = signal<string[]>([]);
 
-  // Tabla «Registro de pedidos extraídos» y asignación de operarios
+  // Tabla «Pedidos para acondicionar» y asignación de operarios
   readonly pedidos = computed(() => {
     const texto = this.busqueda().trim().toLowerCase();
     return PEDIDOS_EXTRAIDOS.filter((p) => this.seleccion().includes(p.codigo)).filter(
@@ -528,7 +538,7 @@ export class SolicitudAcondicionamientoComponent {
 
   etiquetaOperarios(codigo: string): string {
     const n = this.operariosDe(codigo).length;
-    return n === 0 ? 'No asignado' : `${n} ${n === 1 ? 'operario' : 'operarios'}`;
+    return n === 0 ? 'Sin asignar' : `${n} ${n === 1 ? 'operario' : 'operarios'}`;
   }
 
   asignarA(codigos: string[]): void {
