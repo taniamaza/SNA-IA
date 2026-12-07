@@ -37,6 +37,7 @@ import {
   bienesDe,
   porAcondicionar,
 } from '../../models/acondicionamiento.model';
+import { imprimirListaAcondicionamiento } from '../../utils/lista-acondicionamiento-pdf.util';
 
 interface Paginacion {
   pagina: number;
@@ -118,6 +119,9 @@ interface Paginacion {
 
         @if (aprobada()) {
           <siaf-solicitude-form-card title="Lista de acondicionamiento">
+            <span card-actions siafTooltip="Imprimir lista de acondicionamiento">
+              <siaf-button variant="filled" size="md" icon="print" [iconOnly]="true" ariaLabel="Imprimir lista de acondicionamiento" (click)="imprimir()" />
+            </span>
             <siaf-summary-card [fields]="camposLista()" [maxPerRow]="5" [bordered]="true" [showIndicator]="true" [showClose]="false" />
           </siaf-solicitude-form-card>
         }
@@ -623,6 +627,17 @@ export class SolicitudAcondicionamientoComponent {
 
   cambiarFilas(filas: number): void {
     this.pag.set({ pagina: 1, filas });
+  }
+
+  imprimir(): void {
+    void imprimirListaAcondicionamiento({
+      codigoAcondicionamiento: '2026-ACON-A-005',
+      fechaAcondicionamiento: '29/09/2026',
+      pedidos: PEDIDOS_EXTRAIDOS.filter((p) => this.seleccion().includes(p.codigo)).map((pedido) => ({
+        pedido,
+        operarios: this.operariosDe(pedido.codigo),
+      })),
+    });
   }
 
   regresar(): void {

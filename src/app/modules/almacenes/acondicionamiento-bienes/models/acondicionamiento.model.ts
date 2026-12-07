@@ -84,7 +84,7 @@ export const PEDIDOS_EXTRAIDOS: PedidoExtraido[] = [
           bien('CUBSO-MED-016', 'AGUA DESTILADA INYECTABLE 10 ML', 700, false),
         ],
       },
-      { ...VENTANILLA, bienes: [bien('CUBSO-MED-021', 'PARACETAMOL 500 MG', 500, true), bien('CUBSO-MED-034', 'GUANTES QUIRÚRGICOS N° 7', 300, true)] },
+      { ...VENTANILLA, bienes: [bien('CUBSO-MED-001', 'CARBOPLATINO 150 MG INY', 459, true), bien('CUBSO-MED-012', 'VENDA ELÁSTICA 4 PULGADAS', 250, true)] },
     ],
   },
   {
