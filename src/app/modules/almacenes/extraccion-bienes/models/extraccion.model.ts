@@ -240,21 +240,45 @@ export const REGISTROS_MUESTRA: RegistroExtraccion[] = [
   registro('2026-EXTR-A-006', 'Regular', 'Sí', ['OP-001', 'OP-002'], 0, '18/05/2026', 'Registrado'),
 ];
 
-/** Documento de modificación: reasigna los operarios de las listas de un registro. */
+/** Lista de extracción con el registro al que pertenece: una modificación puede abarcar varios registros. */
+export interface ListaModificacion extends ListaExtraccion {
+  registro: string;
+}
+
+/** Criterios de modificación del documento (sección «Criterio de modificación»). */
+export const TIPOS_MODIFICACION = [{ label: 'Reasignación de operario', value: 'reasignacion' }];
+
+/** Documento de modificación: reasigna los operarios de las listas de uno o varios registros. */
 export interface ModificacionExtraccion {
   id: string;
   numero: string;
-  registro: string;
+  /** Registros incluidos en el documento (el primero es desde el que se abrió). */
+  registros: string[];
   estado: EstadoSolicitudExtraccion;
   fecha: string;
   entidad: string;
-  /** Las listas del registro cuando se abrió la modificación: con ellas se sabe qué cambió. */
-  originales: ListaExtraccion[];
+  /** Las listas de los registros cuando se abrió la modificación: con ellas se sabe qué cambió. */
+  originales: ListaModificacion[];
   /** Pedido → operario al que se reasigna. Las listas no se separan hasta verificar. */
   reasignaciones: Record<string, string>;
   /** Listas que resultan de aplicar las reasignaciones: son las que quedan al aprobar. */
-  listas: ListaExtraccion[];
+  listas: ListaModificacion[];
 }
+
+/** Listas de un registro con el número del registro. */
+export const listasDeRegistro = (r: RegistroExtraccion): ListaModificacion[] => r.listas.map((l) => ({ ...l, registro: r.numero }));
+
+/** Aplica las reasignaciones registro por registro: un pedido solo pasa a otra lista de su mismo registro. */
+export const aplicarReasignacionesPorRegistro = (
+  originales: ListaModificacion[],
+  reasignaciones: Record<string, string>,
+): ListaModificacion[] =>
+  [...new Set(originales.map((l) => l.registro))].flatMap((registro) =>
+    aplicarReasignaciones(
+      originales.filter((l) => l.registro === registro),
+      reasignaciones,
+    ).map((l) => ({ ...l, registro })),
+  );
 
 /**
  * Arma las listas finales: cada pedido reasignado sale de su lista y va a la del operario nuevo (si ese operario ya

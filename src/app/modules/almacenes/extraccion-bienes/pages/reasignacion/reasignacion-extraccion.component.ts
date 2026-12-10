@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { ActivatedRoute, Router } from '@angular/router';
 
 import type { BreadcrumbItem } from '../../../../../shared/components/breadcrumb/breadcrumb.component';
+import { PaginationComponent } from '../../../../../shared/components/pagination/pagination.component';
 import { RecordsSearchToolbarComponent } from '../../../../../shared/components/records-search-toolbar/records-search-toolbar.component';
 import { RequestApprovalModalsComponent } from '../../../../../shared/components/request-approval-modals/request-approval-modals.component';
 import { SelectionColumn, SelectionSideNavComponent } from '../../../../../shared/components/selection-side-nav/selection-side-nav.component';
@@ -23,43 +24,52 @@ import { SnackbarComponent } from '../../../../../shared/ui/snackbar/snackbar.co
 import { StatusTagComponent } from '../../../../../shared/ui/status-tag/status-tag.component';
 import { SummaryCardComponent, SummaryCardField } from '../../../../../shared/ui/summary-card/summary-card.component';
 import { TagComponent } from '../../../../../shared/ui/tag/tag.component';
+import { TextFieldComponent } from '../../../../../shared/ui/text-field/text-field.component';
 import { TooltipDirective } from '../../../../../shared/ui/tooltip/tooltip.directive';
 import { buildProcessBreadcrumbs } from '../../../../../shared/utils/breadcrumbs.util';
 import { MODIFICATION_ROUTE, PROCESS_ID, PROCESS_ROUTE } from '../../config/extraccion-bienes.rutas';
 import {
   ENTE_RECTOR,
   ESTADOS_REASIGNABLES,
+  ESTADO_LISTA,
   ETIQUETA_METODO,
-  ListaExtraccion,
+  ListaModificacion,
   NOMBRE_DOCUMENTO,
   OPERARIOS_REASIGNACION,
   PedidoExtraccion,
   RegistroExtraccion,
+  TIPOS_MODIFICACION,
   formatoMiles,
   formatoNumero,
+  listasDeRegistro,
   mismaLista,
   pedidoPorCodigo,
 } from '../../models/extraccion.model';
 import { ExtraccionStore } from '../../services/extraccion.store';
 
-/** PDF de ejemplo de la lista de extracción: es el mismo para todos los operarios (se abre para imprimirlo). */
-const LISTA_EXTRACCION_PDF = 'assets/documentos/lista-extraccion-ejemplo.pdf';
-
-/** A quién se le reasigna desde el panel: toda la lista de un operario o solo los pedidos marcados de ella. */
+/**
+ * Qué se reasigna desde el panel: listas enteras (una o las marcadas) o los pedidos marcados de una lista. Cada origen
+ * es la clave `registro|operario` de una lista.
+ */
 interface Reasignacion {
-  tipo: 'lista' | 'pedidos';
-  origen: string;
+  tipo: 'listas' | 'pedidos';
+  origenes: string[];
 }
+
+/** Clave de una lista dentro de la modificación: el operario puede repetirse en otro registro. */
+const claveDe = (l: ListaModificacion): string => `${l.registro}|${l.operario}`;
 
 /** Foto estable de las reasignaciones, para saber si cambiaron desde lo grabado. */
 const foto = (reasignaciones: Record<string, string>): string => JSON.stringify(Object.entries(reasignaciones).sort());
 
 /**
  * Documento de modificación de Extracción de bienes (reasignación de operarios). Se abre desde el ícono «Reasignar» de
- * un registro y tiene la estructura del documento aprobado. En cada lista se puede cambiar el operario, o marcar algunos
- * de sus pedidos y asignarlos a otro. Mientras tanto las listas no se separan: cada pedido muestra a quién se reasigna
- * («Reasignado a»). Al grabar queda Elaborado en lectura; al verificar se aprueba automáticamente y recién entonces se
- * arman las listas nuevas (una por operario): las que cambiaron reciben un código LE nuevo. Con datos de muestra en `ExtraccionStore`, sin backend.
+ * un registro, que llega cargado; con la lupa se suman otros registros para reasignar varios con el mismo documento.
+ * «Criterio de modificación» indica el tipo (por ahora solo «Reasignación de operario»). En cada lista se puede cambiar
+ * el operario, o marcar algunos de sus pedidos y asignarlos a otro operario del mismo registro. Mientras tanto las
+ * listas no se separan: cada pedido muestra a quién se reasigna («Reasignado a»). Al grabar queda Elaborado en lectura;
+ * al verificar se aprueba automáticamente y recién entonces se arman las listas nuevas (una por operario y registro):
+ * las que cambiaron reciben un código LE nuevo. Con datos de muestra en `ExtraccionStore`, sin backend.
  */
 @Component({
   selector: 'siaf-reasignacion-extraccion',
@@ -71,6 +81,7 @@ const foto = (reasignaciones: Record<string, string>): string => JSON.stringify(
     SolicitudeFormCardComponent,
     DocumentSummaryCardComponent,
     SummaryCardComponent,
+    PaginationComponent,
     RecordsSearchToolbarComponent,
     TableControlsComponent,
     SelectionSideNavComponent,
@@ -82,6 +93,7 @@ const foto = (reasignaciones: Record<string, string>): string => JSON.stringify(
     IconComponent,
     StatusTagComponent,
     TagComponent,
+    TextFieldComponent,
     TooltipDirective,
     RequestApprovalModalsComponent,
     SnackbarComponent,
@@ -121,36 +133,18 @@ const foto = (reasignaciones: Record<string, string>): string => JSON.stringify(
           <siaf-solicitude-info-card [fields]="camposEntidad()" />
         }
 
-        <siaf-solicitude-form-card title="Datos de registro de extracción">
-          <siaf-summary-card class="[&>section]:p-0! [&>section]:shadow-none! [&>section>div]:px-0!" [fields]="camposRegistro()" [maxPerRow]="4" [showIndicator]="false" [showClose]="false" />
-        </siaf-solicitude-form-card>
-
-        <siaf-solicitude-form-card title="Método de extracción">
-          <siaf-summary-card class="[&>section]:p-0! [&>section]:shadow-none! [&>section>div]:px-0!" [fields]="camposMetodo()" [maxPerRow]="4" [showIndicator]="false" [showClose]="false" />
-        </siaf-solicitude-form-card>
-
-        <siaf-solicitude-form-card title="Pedidos a extraer">
-          <div class="grid gap-siaf-md sm:grid-cols-2 xl:grid-cols-4">
-            @for (t of tarjetasTotales(); track t.label) {
-              <div class="flex min-h-10 items-center gap-siaf-sm rounded-siaf-md bg-[var(--sys-color-bg-surfaces-highlight)] px-siaf-md py-siaf-sm">
-                <span class="min-w-0 flex-1 text-sm text-[var(--sys-color-text-neutral-low)]">{{ t.label }}</span>
-                <span class="text-sm font-bold text-[var(--sys-color-text-neutral-medium)]">{{ t.valor }}</span>
-              </div>
-            }
+        <!-- Criterio de modificación: patrón del escritorio virtual; por ahora el único tipo es la reasignación. -->
+        <siaf-solicitude-form-card title="Criterio de modificación">
+          <div class="max-w-[320px]">
+            <siaf-input type="select" label="Tipo de modificación" [options]="tiposModificacion" value="reasignacion" [disabled]="true" />
           </div>
         </siaf-solicitude-form-card>
 
-        <siaf-solicitude-form-card title="Listas de extracción por operario">
-          @if (aprobada()) {
-            <span card-actions siafTooltip="Imprimir todas las listas de extracción">
-              <siaf-button variant="outline" size="md" icon="print" [iconOnly]="true" ariaLabel="Imprimir todas las listas de extracción" (click)="imprimir()" />
-            </span>
-          }
-
+        <siaf-solicitude-form-card title="Registros de listas de extracción">
           @if (editable()) {
-            <p class="m-0 text-sm text-[var(--sys-color-text-neutral-medium)]">
-              Cambie el operario de una lista o despliéguela, marque algunos pedidos y asígnelos a otro operario. Las listas de extracción nuevas se generan al verificar.
-            </p>
+            <span card-actions siafTooltip="Agregar registros">
+              <siaf-button variant="filled" size="md" icon="search" [iconOnly]="true" ariaLabel="Agregar registros de extracción" (click)="abrirRegistros()" />
+            </span>
           }
 
           <siaf-records-search-toolbar [value]="busqueda()" placeholder="Buscar" (valueChange)="busqueda.set($event)" (searchSubmit)="busqueda.set($event)">
@@ -159,63 +153,121 @@ const foto = (reasignaciones: Record<string, string>): string => JSON.stringify(
             </ng-container>
           </siaf-records-search-toolbar>
 
+          @if (editable()) {
+            <siaf-table-controls
+              selectAllLabel="Seleccionar todas las listas de extracción"
+              [checked]="listasVisibles().length > 0 && listasMarcadas().length === listasVisibles().length"
+              [indeterminate]="listasMarcadas().length > 0 && listasMarcadas().length < listasVisibles().length"
+              [selectedCount]="listasMarcadas().length"
+              [page]="1"
+              [pageSize]="25"
+              [totalItems]="listasVisibles().length"
+              [totalPages]="1"
+              (selectionChange)="marcarTodasLasListas($event)"
+            >
+              <span tableAction siafTooltip="Cambiar operario de las listas seleccionadas">
+                <siaf-button
+                  variant="text"
+                  size="md"
+                  icon="manage_accounts"
+                  [iconOnly]="true"
+                  ariaLabel="Cambiar el operario de las listas seleccionadas"
+                  (click)="abrirPanel({ tipo: 'listas', origenes: listasMarcadas() })"
+                />
+              </span>
+            </siaf-table-controls>
+          }
+
           <!-- Sin alto máximo: las listas desplegadas se leen de corrido, sin scroll dentro de la tabla. -->
           <div class="siaf-table-shell max-h-none!">
-            <table class="siaf-table">
+            <table class="siaf-table min-w-[1720px]">
+              <!-- Encabezado agrupado como la tabla de registros: Registro, Método de extracción, Asignación y Carga. -->
               <thead>
                 <tr class="siaf-table-head-row">
-                  <th class="siaf-table-th w-12"></th>
-                  <th class="siaf-table-th">Lista de extracción (LE)</th>
+                  <th class="siaf-table-th border-b border-r border-[var(--sys-color-divider-strong)]" rowspan="2" [attr.colspan]="editable() ? 3 : 2">
+                    <span class="sr-only">Selección y detalle</span>
+                  </th>
+                  <th class="siaf-table-th border-b border-r border-[var(--sys-color-divider-strong)] text-center" colspan="2">Registro</th>
+                  <th class="siaf-table-th border-b border-r border-[var(--sys-color-divider-strong)] text-center" colspan="4">Método de extracción</th>
+                  <th class="siaf-table-th border-b border-r border-[var(--sys-color-divider-strong)] text-center" colspan="2">Asignación</th>
+                  <th class="siaf-table-th border-b border-[var(--sys-color-divider-strong)] text-center" colspan="4">Carga</th>
+                  @if (editable()) {
+                    <th class="siaf-table-th siaf-table-sticky-cell" rowspan="2"><span class="sr-only">Acciones</span></th>
+                  }
+                </tr>
+                <tr class="siaf-table-head-row">
+                  <th class="siaf-table-th">Lista de extracción</th>
+                  <th class="siaf-table-th border-r border-[var(--sys-color-divider-strong)]">Estado</th>
+                  <th class="siaf-table-th">Método</th>
+                  <th class="siaf-table-th">Política de inventario</th>
+                  <th class="siaf-table-th">Cartonización</th>
+                  <th class="siaf-table-th border-r border-[var(--sys-color-divider-strong)]">LPN</th>
                   <th class="siaf-table-th">Código</th>
-                  <th class="siaf-table-th">Operario</th>
+                  <th class="siaf-table-th border-r border-[var(--sys-color-divider-strong)]">Operario</th>
                   <th class="siaf-table-th text-center">Pedidos</th>
                   <th class="siaf-table-th text-center">Bienes</th>
-                  <th class="siaf-table-th text-center">Observación</th>
-                  <th class="siaf-table-th siaf-table-sticky-cell"><span class="sr-only">Acciones</span></th>
+                  <th class="siaf-table-th text-center">Volumen</th>
+                  <th class="siaf-table-th text-center">Peso</th>
                 </tr>
               </thead>
               <tbody>
-                @for (l of listasVisibles(); track l.operario) {
-                  @let abierta = abiertas().includes(l.operario);
-                  <tr class="siaf-table-row">
-                    <td class="siaf-table-td">
+                @for (l of listasVisibles(); track clave(l)) {
+                  @let abierta = abiertas().includes(clave(l));
+                  @let carga = cargaDe(l);
+                  @let metodo = metodoDe(l);
+                  @let cambio = cambioDe(l);
+                  <tr class="siaf-table-row" [ngClass]="listasMarcadas().includes(clave(l)) ? 'bg-[var(--sys-color-bg-states-light-selected)]!' : ''">
+                    @if (editable()) {
+                      <td class="siaf-table-td w-12">
+                        <siaf-checkbox class="[&_label>span]:sr-only" [label]="'Seleccionar la lista ' + l.le" [checked]="listasMarcadas().includes(clave(l))" (checkedChange)="marcarListaEntera(l, $event)" />
+                      </td>
+                    }
+                    <td class="siaf-table-td w-12">
                       <button
                         class="inline-flex size-6 items-center justify-center rounded-siaf-sm hover:bg-surface-muted"
                         type="button"
                         [attr.aria-expanded]="abierta"
-                        [attr.aria-label]="(abierta ? 'Ocultar' : 'Ver') + ' los pedidos de ' + nombre(l.operario)"
-                        (click)="alternar(l.operario)"
+                        [attr.aria-label]="(abierta ? 'Ocultar' : 'Ver') + ' los pedidos de la lista ' + (l.le || nombre(l.operario))"
+                        (click)="alternar(l)"
                       >
                         <siaf-icon [name]="abierta ? 'expand_less' : 'expand_more'" [size]="20" />
                       </button>
                     </td>
-                    <td class="siaf-table-td whitespace-nowrap">
-                      {{ l.le }}
+                    <!-- Indicador de la lista: sin cambios, o con pedidos reasignados (antes de aprobar) / lista nueva (aprobada). -->
+                    <td class="siaf-table-td w-12 border-r border-[var(--sys-color-divider-strong)]">
+                      <span class="inline-flex text-[var(--sys-color-text-neutral-medium)]" [siafTooltip]="cambio || 'Sin cambios'" tabindex="0" [attr.aria-label]="cambio || 'Sin cambios'">
+                        <siaf-icon [name]="cambio ? 'edit_note' : 'notes'" [size]="20" />
+                      </span>
                     </td>
-                    <td class="siaf-table-td">{{ l.operario }}</td>
-                    <td class="siaf-table-td">{{ nombre(l.operario) }}</td>
-                    <td class="siaf-table-td text-center">{{ l.pedidos.length }}</td>
-                    <td class="siaf-table-td text-center">{{ bienes(l) }}</td>
-                    <td class="siaf-table-td text-center">{{ observacion(l) }}</td>
-                    <td class="siaf-table-td siaf-table-sticky-cell bg-surface!">
-                      @if (editable()) {
+                    <td class="siaf-table-td whitespace-nowrap">{{ l.le || '-' }}</td>
+                    <td class="siaf-table-td border-r border-[var(--sys-color-divider-strong)]">
+                      <siaf-status-tag tone="default" appearance="soft" size="small">{{ estadoDe(l) }}</siaf-status-tag>
+                    </td>
+                    <td class="siaf-table-td whitespace-nowrap">{{ metodo.metodo }}</td>
+                    <td class="siaf-table-td">{{ metodo.politica }}</td>
+                    <td class="siaf-table-td">{{ metodo.cartonizacion }}</td>
+                    <td class="siaf-table-td border-r border-[var(--sys-color-divider-strong)]">{{ metodo.lpn }}</td>
+                    <td class="siaf-table-td whitespace-nowrap">{{ l.operario }}</td>
+                    <td class="siaf-table-td min-w-[220px] border-r border-[var(--sys-color-divider-strong)]">{{ nombre(l.operario) }}</td>
+                    <td class="siaf-table-td text-center">{{ carga.pedidos }}</td>
+                    <td class="siaf-table-td text-center">{{ carga.bienes }}</td>
+                    <td class="siaf-table-td whitespace-nowrap text-center">{{ carga.volumen }}</td>
+                    <td class="siaf-table-td whitespace-nowrap text-center">{{ carga.peso }}</td>
+                    @if (editable()) {
+                      <td class="siaf-table-td siaf-table-sticky-cell bg-surface!">
                         <span siafTooltip="Cambiar operario">
-                          <siaf-button variant="text" size="sm" icon="manage_accounts" [iconOnly]="true" [ariaLabel]="'Cambiar el operario de la lista de ' + nombre(l.operario)" (click)="abrirPanel({ tipo: 'lista', origen: l.operario })" />
+                          <siaf-button variant="text" size="sm" icon="manage_accounts" [iconOnly]="true" [ariaLabel]="'Cambiar el operario de la lista ' + l.le" (click)="abrirPanel({ tipo: 'listas', origenes: [clave(l)] })" />
                         </span>
-                      } @else if (aprobada()) {
-                        <span siafTooltip="Imprimir lista de extracción">
-                          <siaf-button variant="text" size="sm" icon="print" [iconOnly]="true" [ariaLabel]="'Imprimir la lista ' + l.le" (click)="imprimir()" />
-                        </span>
-                      }
-                    </td>
+                      </td>
+                    }
                   </tr>
                   @if (abierta) {
                     <tr class="bg-[var(--sys-color-bg-surfaces-surface-low)]">
-                      <td colspan="8" class="py-siaf-md pl-12 pr-siaf-md">
+                      <td [attr.colspan]="columnas()" class="py-siaf-md pl-12 pr-siaf-md">
                         <div class="flex flex-col gap-siaf-xs">
                           @if (editable()) {
                             <siaf-table-controls
-                              [selectAllLabel]="'Seleccionar todos los pedidos de ' + nombre(l.operario)"
+                              [selectAllLabel]="'Seleccionar todos los pedidos de la lista ' + l.le"
                               [checked]="marcadosDe(l).length === l.pedidos.length"
                               [indeterminate]="marcadosDe(l).length > 0 && marcadosDe(l).length < l.pedidos.length"
                               [selectedCount]="marcadosDe(l).length"
@@ -229,11 +281,11 @@ const foto = (reasignaciones: Record<string, string>): string => JSON.stringify(
                                 <siaf-button
                                   variant="text"
                                   size="md"
-                                  icon="person_add_alt"
+                                  icon="manage_accounts"
                                   [iconOnly]="true"
                                   [disabled]="marcadosDe(l).length === 0"
-                                  [ariaLabel]="'Asignar otro operario a los pedidos seleccionados de ' + nombre(l.operario)"
-                                  (click)="abrirPanel({ tipo: 'pedidos', origen: l.operario })"
+                                  [ariaLabel]="'Asignar otro operario a los pedidos seleccionados de la lista ' + l.le"
+                                  (click)="abrirPanel({ tipo: 'pedidos', origenes: [clave(l)] })"
                                 />
                               </span>
                             </siaf-table-controls>
@@ -281,13 +333,7 @@ const foto = (reasignaciones: Record<string, string>): string => JSON.stringify(
                                       }
                                     </td>
                                     @if (!aprobada()) {
-                                      <td class="siaf-table-td whitespace-nowrap">
-                                        @if (destino) {
-                                          <span class="font-medium">{{ destino }}</span> · {{ nombre(destino) }}
-                                        } @else {
-                                          -
-                                        }
-                                      </td>
+                                      <td class="siaf-table-td min-w-[200px]">{{ destino ? nombre(destino) : '-' }}</td>
                                     }
                                     <td class="siaf-table-td siaf-table-sticky-cell bg-surface!">
                                       <span siafTooltip="Ver detalle del pedido">
@@ -304,11 +350,21 @@ const foto = (reasignaciones: Record<string, string>): string => JSON.stringify(
                     </tr>
                   }
                 } @empty {
-                  <tr><td colspan="8" class="siaf-table-td text-center">No se encontraron resultados.</td></tr>
+                  <tr><td [attr.colspan]="columnas()" class="siaf-table-td text-center">No se encontraron resultados.</td></tr>
                 }
               </tbody>
             </table>
           </div>
+          <siaf-pagination
+            navigation="Activate"
+            position="Bottom"
+            [rowPage]="true"
+            [page]="1"
+            [pageSize]="25"
+            [rowsPerPage]="25"
+            [totalItems]="listasVisibles().length"
+            [totalPages]="1"
+          />
         </siaf-solicitude-form-card>
 
         @if (guardada() && !editando()) {
@@ -316,9 +372,25 @@ const foto = (reasignaciones: Record<string, string>): string => JSON.stringify(
         }
       </siaf-solicitude-page-layout>
 
-      <!-- Panel para elegir el operario nuevo (de la lista entera o de los pedidos marcados) -->
+      <!-- Panel de la lupa: registros que se suman a la modificación (los que aún no terminaron). -->
       <siaf-selection-side-nav
-        [title]="reasignacion()?.tipo === 'pedidos' ? 'Asignar operario a ' + marcadosDeOrigen().length + ' pedidos' : 'Cambiar operario'"
+        title="Seleccionar registros de extracción"
+        mode="multiple"
+        idKey="numero"
+        [open]="panelRegistros()"
+        [rows]="filasRegistros()"
+        [columns]="columnasRegistros"
+        [searchValue]="busquedaRegistro()"
+        [selectedIds]="registrosElegidos()"
+        (searchChange)="busquedaRegistro.set($event)"
+        (selectionChange)="registrosElegidos.set($event)"
+        (accepted)="aplicarRegistros($event)"
+        (closed)="panelRegistros.set(false)"
+      />
+
+      <!-- Panel para elegir el operario nuevo (de listas enteras o de los pedidos marcados) -->
+      <siaf-selection-side-nav
+        [title]="tituloPanel()"
         mode="single"
         idKey="codigo"
         [open]="reasignacion() !== null"
@@ -362,6 +434,8 @@ export class ReasignacionExtraccionComponent {
   private readonly parametros = inject(ActivatedRoute).snapshot.paramMap;
 
   readonly nombreDocumento = NOMBRE_DOCUMENTO;
+  readonly tiposModificacion = TIPOS_MODIFICACION;
+  readonly clave = claveDe;
   readonly breadcrumbs: BreadcrumbItem[] = buildProcessBreadcrumbs(PROCESS_ID, PROCESS_ROUTE, 'Extracción de bienes');
   readonly columnasOperarios: SelectionColumn<Record<string, unknown>>[] = [
     { key: 'codigo', label: 'Código', widthClass: 'w-[110px]' },
@@ -369,12 +443,20 @@ export class ReasignacionExtraccionComponent {
     { key: 'lista', label: 'Lista actual', widthClass: 'w-[150px]' },
     { key: 'disponibilidad', label: 'Disponibilidad', widthClass: 'w-[130px]' },
   ];
+  readonly columnasRegistros: SelectionColumn<Record<string, unknown>>[] = [
+    { key: 'numero', label: 'N° de extracción', widthClass: 'w-[160px]' },
+    { key: 'tipo', label: 'Tipo', widthClass: 'w-[110px]' },
+    { key: 'listasTexto', label: 'Listas de extracción' },
+    { key: 'fecha', label: 'Fecha', widthClass: 'w-[110px]' },
+    { key: 'estadoTexto', label: 'Estado', widthClass: 'w-[110px]' },
+  ];
 
-  /** Id de la modificación grabada (ruta `:id`); sin él, se está creando una para el registro de la ruta. */
+  /** Id de la modificación grabada (ruta `:id`); sin él, se está creando una desde el registro de la ruta. */
   readonly id = signal(this.parametros.get('id') ?? '');
-  readonly registro = signal<RegistroExtraccion | undefined>(undefined);
-  /** Listas del registro al abrir la modificación. */
-  readonly originales = signal<ListaExtraccion[]>([]);
+  /** Registros incluidos en el documento, en el orden en que se sumaron. */
+  readonly registros = signal<string[]>([]);
+  /** Listas de los registros al sumarlos a la modificación. */
+  readonly originales = signal<ListaModificacion[]>([]);
   /** Pedido → operario al que se reasigna. */
   readonly reasignaciones = signal<Record<string, string>>({});
   /** Foto de lo último grabado, para saber si hay cambios al editar. */
@@ -384,10 +466,14 @@ export class ReasignacionExtraccionComponent {
   readonly busqueda = signal('');
   readonly abiertas = signal<string[]>([]);
   readonly marcados = signal<string[]>([]);
+  readonly listasMarcadas = signal<string[]>([]);
   readonly detalle = signal<PedidoExtraccion | null>(null);
   readonly reasignacion = signal<Reasignacion | null>(null);
   readonly operarioElegido = signal<string[]>([]);
   readonly busquedaOperario = signal('');
+  readonly panelRegistros = signal(false);
+  readonly registrosElegidos = signal<string[]>([]);
+  readonly busquedaRegistro = signal('');
   readonly modalGrabar = signal(false);
   readonly modalVerificar = signal(false);
   readonly modalEliminar = signal(false);
@@ -404,9 +490,11 @@ export class ReasignacionExtraccionComponent {
     if (this.editando()) return 'edit';
     return this.aprobada() ? 'approved' : 'elaborated';
   });
+  /** Columnas de la tabla de listas, para el colspan de la fila desplegada. */
+  readonly columnas = computed(() => (this.editable() ? 16 : 14));
 
-  /** Hasta verificar se ven las listas del registro; aprobada, las que resultaron de la reasignación. */
-  readonly listas = computed(() => (this.aprobada() ? (this.modificacion()?.listas ?? []) : this.originales()));
+  /** Hasta verificar se ven las listas de los registros; aprobada, las que resultaron de la reasignación. */
+  readonly listas = computed<ListaModificacion[]>(() => (this.aprobada() ? (this.modificacion()?.listas ?? []) : this.originales()));
   readonly hayCambios = computed(() => Object.keys(this.reasignaciones()).length > 0);
   readonly puedeGrabar = computed(
     () => this.editable() && this.hayCambios() && (!this.guardada() || foto(this.reasignaciones()) !== this.grabada()),
@@ -417,49 +505,48 @@ export class ReasignacionExtraccionComponent {
     { label: 'Ente rector', value: ENTE_RECTOR },
   ]);
 
-  readonly camposRegistro = computed<SummaryCardField[]>(() => [
-    { label: 'N° de extracción', value: this.registro()?.numero ?? '' },
-    { label: 'Fecha de registro', value: this.registro()?.fecha ?? '' },
-    { label: 'Operarios asignados', value: this.listas().length },
-  ]);
-
-  readonly camposMetodo = computed<SummaryCardField[]>(() => {
-    const r = this.registro();
-    return [
-      { label: 'Método de extracción', value: r ? ETIQUETA_METODO[r.metodo] : '' },
-      { label: 'Política de inventario', value: r?.politica ?? '' },
-      { label: 'Cartonización', value: r?.cartonizacion === 'Sí' ? 'SÍ' : 'NO' },
-      { label: 'LPN', value: r?.cartonizacion === 'Sí' ? 'Generados' : 'Ciegos' },
-    ];
-  });
-
-  readonly tarjetasTotales = computed(() => {
-    const pedidos = this.listas().flatMap((l) => this.pedidosDe(l));
-    return [
-      { label: 'Pedidos totales:', valor: String(pedidos.length) },
-      { label: 'Bienes totales:', valor: String(pedidos.reduce((s, p) => s + p.bienes, 0)) },
-      { label: 'Volumen total:', valor: `${formatoNumero(pedidos.reduce((s, p) => s + p.volumen, 0))} m³` },
-      { label: 'Peso total:', valor: `${formatoMiles(pedidos.reduce((s, p) => s + p.peso, 0))} kg` },
-    ];
-  });
-
   readonly listasVisibles = computed(() => {
     const texto = this.busqueda().trim().toLowerCase();
-    return this.listas().filter((l) => !texto || [l.le, l.operario, this.nombre(l.operario)].some((v) => v.toLowerCase().includes(texto)));
+    return this.listas().filter(
+      (l) => !texto || [l.le, l.registro, l.operario, this.nombre(l.operario)].some((v) => v.toLowerCase().includes(texto)),
+    );
   });
 
-  /** Pedidos marcados de la lista desde la que se reasigna. */
+  /** Pedidos marcados de la lista desde la que se reasignan pedidos. */
   readonly marcadosDeOrigen = computed(() => {
-    const origen = this.listas().find((l) => l.operario === this.reasignacion()?.origen);
+    const r = this.reasignacion();
+    const origen = r?.tipo === 'pedidos' ? this.listas().find((l) => claveDe(l) === r.origenes[0]) : undefined;
     return origen ? this.marcadosDe(origen) : [];
+  });
+
+  readonly tituloPanel = computed(() => {
+    const r = this.reasignacion();
+    if (r?.tipo === 'pedidos') return `Asignar operario a ${this.marcadosDeOrigen().length} pedidos`;
+    return r && r.origenes.length > 1 ? `Cambiar operario de ${r.origenes.length} listas` : 'Cambiar operario';
   });
 
   readonly filasOperarios = computed(() => {
     const texto = this.busquedaOperario().trim().toLowerCase();
+    // «Lista actual» del operario en el registro de la lista de origen.
+    const registro = this.reasignacion()?.origenes[0]?.split('|')[0];
     return OPERARIOS_REASIGNACION.filter((o) => !texto || `${o.codigo} ${o.nombre}`.toLowerCase().includes(texto)).map((o) => {
-      const lista = this.originales().find((l) => l.operario === o.codigo);
+      const lista = this.originales().find((l) => l.registro === registro && l.operario === o.codigo);
       return { ...o, lista: lista?.le ?? '-', disponibilidad: 'Disponible' };
     }) as unknown as Record<string, unknown>[];
+  });
+
+  /** Registros que se pueden sumar con la lupa: los que aún no terminaron. */
+  readonly filasRegistros = computed(() => {
+    const texto = this.busquedaRegistro().trim().toLowerCase();
+    return this.store
+      .registros()
+      .filter((r) => ESTADOS_REASIGNABLES.includes(r.estado))
+      .filter((r) => !texto || [r.numero, r.tipo, ...r.listas.map((l) => l.le)].some((v) => v.toLowerCase().includes(texto)))
+      .map((r) => ({
+        ...r,
+        listasTexto: r.listas.map((l) => l.le).join(', '),
+        estadoTexto: ESTADO_LISTA[r.estado],
+      })) as unknown as Record<string, unknown>[];
   });
 
   readonly trazabilidad = computed<ActionTrackerSummary[]>(() => {
@@ -474,17 +561,22 @@ export class ReasignacionExtraccionComponent {
 
   constructor() {
     const modificacion = this.store.obtenerModificacion(this.id());
-    const registro = this.store.obtenerRegistro(modificacion?.registro ?? this.parametros.get('registro') ?? '');
-    // Sin registro, o con uno que ya terminó (y sin modificación que ver), se vuelve a la bandeja.
-    if (!registro || (!modificacion && !ESTADOS_REASIGNABLES.includes(registro.estado))) {
-      void this.router.navigateByUrl(PROCESS_ROUTE);
-      return;
+    if (modificacion) {
+      this.registros.set([...modificacion.registros]);
+      this.originales.set(modificacion.originales);
+      this.reasignaciones.set({ ...modificacion.reasignaciones });
+    } else {
+      const registro = this.store.obtenerRegistro(this.parametros.get('registro') ?? '');
+      // Sin registro, o con uno que ya terminó, se vuelve a la bandeja.
+      if (!registro || !ESTADOS_REASIGNABLES.includes(registro.estado)) {
+        void this.router.navigateByUrl(PROCESS_ROUTE);
+        return;
+      }
+      this.registros.set([registro.numero]);
+      this.originales.set(listasDeRegistro(registro));
     }
-    this.registro.set(registro);
-    this.originales.set(modificacion?.originales ?? registro.listas);
-    this.reasignaciones.set({ ...(modificacion?.reasignaciones ?? {}) });
     this.grabada.set(foto(this.reasignaciones()));
-    this.abiertas.set(this.listas().slice(0, 1).map((l) => l.operario));
+    this.abiertas.set(this.listas().slice(0, 1).map(claveDe));
   }
 
   // ── Tabla ─────────────────────────────────────────────────────────
@@ -492,12 +584,40 @@ export class ReasignacionExtraccionComponent {
     return OPERARIOS_REASIGNACION.find((o) => o.codigo === codigo)?.nombre ?? codigo;
   }
 
-  pedidosDe(lista: ListaExtraccion): PedidoExtraccion[] {
+  private registroDe(lista: ListaModificacion): RegistroExtraccion | undefined {
+    return this.store.obtenerRegistro(lista.registro);
+  }
+
+  /** Estado de la lista: el de su registro (Recibido, Asignado o Liberado). */
+  estadoDe(lista: ListaModificacion): string {
+    const r = this.registroDe(lista);
+    return r ? ESTADO_LISTA[r.estado] : '';
+  }
+
+  /** Método de extracción de la lista: lo define su registro. */
+  metodoDe(lista: ListaModificacion): { metodo: string; politica: string; cartonizacion: string; lpn: string } {
+    const r = this.registroDe(lista);
+    return {
+      metodo: r ? ETIQUETA_METODO[r.metodo] : '',
+      politica: r?.politica ?? '',
+      cartonizacion: r?.cartonizacion === 'Sí' ? 'SÍ' : 'NO',
+      lpn: r?.cartonizacion === 'Sí' ? 'Generados' : 'Ciegos',
+    };
+  }
+
+  pedidosDe(lista: ListaModificacion): PedidoExtraccion[] {
     return lista.pedidos.map((c) => pedidoPorCodigo(c)).filter((p): p is PedidoExtraccion => !!p);
   }
 
-  bienes(lista: ListaExtraccion): number {
-    return this.pedidosDe(lista).reduce((s, p) => s + p.bienes, 0);
+  /** Carga de una lista: pedidos, bienes, volumen y peso. */
+  cargaDe(lista: ListaModificacion): { pedidos: number; bienes: number; volumen: string; peso: string } {
+    const pedidos = this.pedidosDe(lista);
+    return {
+      pedidos: pedidos.length,
+      bienes: pedidos.reduce((s, p) => s + p.bienes, 0),
+      volumen: `${formatoNumero(pedidos.reduce((s, p) => s + p.volumen, 0))} m³`,
+      peso: `${formatoMiles(pedidos.reduce((s, p) => s + p.peso, 0))} kg`,
+    };
   }
 
   /** Operario al que se reasigna el pedido (vacío si no se reasigna o si ya se aprobó). */
@@ -505,27 +625,37 @@ export class ReasignacionExtraccionComponent {
     return this.aprobada() ? '' : (this.reasignaciones()[pedido] ?? '');
   }
 
-  /** Antes de aprobar, cuántos pedidos de la lista se reasignan; aprobada, qué listas son nuevas. */
-  observacion(lista: ListaExtraccion): string {
-    if (this.aprobada()) return mismaLista(lista, this.originales()) ? '-' : 'Lista nueva';
+  /** Texto del indicador de la fila: cuántos pedidos se reasignan o, aprobada, si es una lista nueva. Vacío si no cambió. */
+  cambioDe(lista: ListaModificacion): string {
+    if (this.aprobada()) return mismaLista(lista, this.originales()) ? '' : 'Lista nueva';
     const n = lista.pedidos.filter((p) => this.reasignaciones()[p]).length;
-    return n === 0 ? '-' : `${n} ${n === 1 ? 'reasignado' : 'reasignados'}`;
+    return n === 0 ? '' : `${n} ${n === 1 ? 'pedido reasignado' : 'pedidos reasignados'}`;
   }
 
-  marcadosDe(lista: ListaExtraccion): string[] {
+  marcadosDe(lista: ListaModificacion): string[] {
     return lista.pedidos.filter((p) => this.marcados().includes(p));
   }
 
-  alternar(operario: string): void {
-    this.abiertas.update((a) => (a.includes(operario) ? a.filter((c) => c !== operario) : [...a, operario]));
+  alternar(lista: ListaModificacion): void {
+    const k = claveDe(lista);
+    this.abiertas.update((a) => (a.includes(k) ? a.filter((c) => c !== k) : [...a, k]));
   }
 
   marcar(pedido: string, marcado: boolean): void {
     this.marcados.update((a) => (marcado ? [...new Set([...a, pedido])] : a.filter((c) => c !== pedido)));
   }
 
-  marcarLista(lista: ListaExtraccion, marcar: boolean): void {
+  marcarLista(lista: ListaModificacion, marcar: boolean): void {
     this.marcados.update((a) => (marcar ? [...new Set([...a, ...lista.pedidos])] : a.filter((c) => !lista.pedidos.includes(c))));
+  }
+
+  marcarListaEntera(lista: ListaModificacion, marcada: boolean): void {
+    const k = claveDe(lista);
+    this.listasMarcadas.update((a) => (marcada ? [...new Set([...a, k])] : a.filter((c) => c !== k)));
+  }
+
+  marcarTodasLasListas(marcar: boolean): void {
+    this.listasMarcadas.set(marcar ? this.listasVisibles().map(claveDe) : []);
   }
 
   camposDetalle(p: PedidoExtraccion): SummaryCardField[] {
@@ -541,60 +671,101 @@ export class ReasignacionExtraccionComponent {
     ];
   }
 
+  // ── Registros (lupa) ──────────────────────────────────────────────
+  abrirRegistros(): void {
+    this.busquedaRegistro.set('');
+    this.registrosElegidos.set([...this.registros()]);
+    this.panelRegistros.set(true);
+  }
+
+  /**
+   * Deja en el documento los registros elegidos: los nuevos se cargan con sus listas actuales y los que se quitan
+   * pierden sus reasignaciones.
+   */
+  aplicarRegistros(elegidos: string[]): void {
+    this.panelRegistros.set(false);
+    if (elegidos.length === 0) return;
+    const quedan = this.registros().filter((n) => elegidos.includes(n));
+    const nuevos = elegidos.filter((n) => !quedan.includes(n));
+    const quitados = this.registros().length - quedan.length;
+    const listasNuevas = nuevos.flatMap((n) => {
+      const r = this.store.obtenerRegistro(n);
+      return r ? listasDeRegistro(r) : [];
+    });
+    const originales = [...this.originales().filter((l) => quedan.includes(l.registro)), ...listasNuevas];
+    const pedidos = new Set(originales.flatMap((l) => l.pedidos));
+    const claves = new Set(originales.map(claveDe));
+
+    this.registros.set([...quedan, ...nuevos]);
+    this.originales.set(originales);
+    this.reasignaciones.update((a) => Object.fromEntries(Object.entries(a).filter(([p]) => pedidos.has(p))));
+    this.marcados.update((a) => a.filter((p) => pedidos.has(p)));
+    this.listasMarcadas.update((a) => a.filter((k) => claves.has(k)));
+    this.abiertas.update((a) => a.filter((k) => claves.has(k)));
+
+    const partes = [
+      nuevos.length ? `Se ${nuevos.length === 1 ? 'agregó 1 registro' : `agregaron ${nuevos.length} registros`}` : '',
+      quitados > 0 ? `se ${quitados === 1 ? 'quitó 1 registro' : `quitaron ${quitados} registros`}` : '',
+    ].filter(Boolean);
+    if (partes.length) this.aviso.set(`${partes.join(' y ')}.`.replace(/^s/, 'S'));
+  }
+
   // ── Reasignación ──────────────────────────────────────────────────
   abrirPanel(reasignacion: Reasignacion): void {
+    if (reasignacion.origenes.length === 0) return;
     this.operarioElegido.set([]);
     this.busquedaOperario.set('');
     this.reasignacion.set(reasignacion);
   }
 
   /**
-   * Marca a quién se reasignan los pedidos (toda la lista o los marcados); las listas no se separan hasta verificar.
-   * Elegir al operario original de la lista quita la reasignación.
+   * Marca a quién se reasignan los pedidos (de las listas enteras o los marcados); las listas no se separan hasta
+   * verificar. Elegir al operario original de una lista quita la reasignación de sus pedidos.
    */
   aplicar(destino: string | undefined): void {
     const reasignacion = this.reasignacion();
     this.reasignacion.set(null);
     if (!reasignacion || !destino) return;
-    const origen = this.originales().find((l) => l.operario === reasignacion.origen);
-    if (!origen) return;
-    const pedidos = reasignacion.tipo === 'lista' ? origen.pedidos : this.marcadosDe(origen);
-    if (pedidos.length === 0) return;
+    const origenes = this.originales().filter((l) => reasignacion.origenes.includes(claveDe(l)));
+    const cambios = origenes.flatMap((l) =>
+      (reasignacion.tipo === 'listas' ? l.pedidos : this.marcadosDe(l)).map((pedido) => ({ pedido, propio: destino === l.operario })),
+    );
+    if (cambios.length === 0) return;
 
     this.reasignaciones.update((actual) => {
       const nuevo = { ...actual };
-      for (const p of pedidos) {
-        if (destino === origen.operario) delete nuevo[p];
-        else nuevo[p] = destino;
+      for (const c of cambios) {
+        if (c.propio) delete nuevo[c.pedido];
+        else nuevo[c.pedido] = destino;
       }
       return nuevo;
     });
-    this.marcados.update((a) => a.filter((p) => !pedidos.includes(p)));
-    const cuantos = `${pedidos.length} ${pedidos.length === 1 ? 'pedido' : 'pedidos'}`;
+    const tocados = cambios.map((c) => c.pedido);
+    this.marcados.update((a) => a.filter((p) => !tocados.includes(p)));
+    this.listasMarcadas.set([]);
+    const n = cambios.length;
+    const cuantos = `${n} ${n === 1 ? 'pedido' : 'pedidos'}`;
     this.aviso.set(
-      destino === origen.operario
+      cambios.every((c) => c.propio)
         ? `Se quitó la reasignación de ${cuantos}.`
-        : `${cuantos[0].toUpperCase()}${cuantos.slice(1)} se ${pedidos.length === 1 ? 'reasignará' : 'reasignarán'} a ${this.nombre(destino)} al verificar.`,
+        : `${cuantos[0].toUpperCase()}${cuantos.slice(1)} se ${n === 1 ? 'reasignará' : 'reasignarán'} a ${this.nombre(destino)} al verificar.`,
     );
   }
 
   // ── Acciones ──────────────────────────────────────────────────────
   editar(): void {
     this.marcados.set([]);
+    this.listasMarcadas.set([]);
     this.editando.set(true);
-  }
-
-  imprimir(): void {
-    window.open(LISTA_EXTRACCION_PDF, '_blank', 'noopener');
   }
 
   grabar(): void {
     this.modalGrabar.set(false);
-    const registro = this.registro();
-    if (!registro || !this.puedeGrabar()) return;
-    const guardada = this.store.grabarModificacion(registro.numero, this.originales(), this.reasignaciones(), this.id() || undefined);
+    if (!this.puedeGrabar()) return;
+    const guardada = this.store.grabarModificacion(this.registros(), this.originales(), this.reasignaciones(), this.id() || undefined);
     this.grabada.set(foto(this.reasignaciones()));
     this.marcados.set([]);
+    this.listasMarcadas.set([]);
     this.editando.set(false);
     if (this.id() !== guardada.id) {
       this.id.set(guardada.id);
@@ -607,7 +778,7 @@ export class ReasignacionExtraccionComponent {
     this.modalVerificar.set(false);
     this.store.verificarModificacion(this.id());
     const n = this.listas().length;
-    this.abiertas.set(this.listas().slice(0, 1).map((l) => l.operario));
+    this.abiertas.set(this.listas().slice(0, 1).map(claveDe));
     this.aviso.set(`La solicitud se verificó y se aprobó automáticamente. Quedaron ${n} listas de extracción, una por operario.`);
   }
 
