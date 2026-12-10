@@ -186,6 +186,16 @@ export interface RegistroExtraccion {
   estado: EstadoRegistroExtraccion;
 }
 
+/** Estado de cada lista de extracción en la pestaña Registros. */
+export type EstadoListaExtraccion = 'Recibido' | 'Asignado' | 'Liberado';
+
+/** La lista toma el estado de su registro: registrado → Recibido, en proceso → Asignado, finalizado → Liberado. */
+export const ESTADO_LISTA: Record<EstadoRegistroExtraccion, EstadoListaExtraccion> = {
+  Registrado: 'Recibido',
+  'En proceso': 'Asignado',
+  Finalizado: 'Liberado',
+};
+
 /** Solo los registros que aún no terminaron se pueden reasignar. */
 export const ESTADOS_REASIGNABLES: EstadoRegistroExtraccion[] = ['Registrado', 'En proceso'];
 

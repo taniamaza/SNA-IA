@@ -9,7 +9,7 @@ import { PaginationComponent } from '../../../shared/components/pagination/pagin
 import { ParametroAplicado, ParametrosAplicadosComponent } from '../../../shared/components/parametros-aplicados/parametros-aplicados.component';
 import { RecordsSearchToolbarComponent } from '../../../shared/components/records-search-toolbar/records-search-toolbar.component';
 import { TableControlsComponent } from '../../../shared/components/table-controls/table-controls.component';
-import { DocumentsRecordsColumn, DocumentsRecordsRow } from '../../../shared/types/documents-records.types';
+import { DocumentsRecordsColumn, DocumentsRecordsRow, DocumentsRecordsRowAction } from '../../../shared/types/documents-records.types';
 import { DocumentsRecordsTableComponent } from '../../../shared/ui/documents-records-table/documents-records-table.component';
 import { IconDropdownMenuComponent, IconDropdownMenuItem } from '../../../shared/ui/icon-dropdown-menu/icon-dropdown-menu.component';
 import { ListComponent, ListItem } from '../../../shared/ui/list/list.component';
@@ -52,6 +52,18 @@ import { COLUMNAS_REPORTE_DE_MUESTRA, FILAS_REPORTE_DE_MUESTRA } from './reporte
       }
       @case ('siaf-documents-records-table') {
         <siaf-documents-records-table activeTab="documents" [columns]="columnasDocumentos" [rows]="documentos" [documentRoute]="rutaDocumento" />
+        <p class="m-0 text-xs text-text-muted">Pestaña Registros con acciones por fila; los tres puntos abren un menú.</p>
+        <siaf-documents-records-table
+          activeTab="records"
+          recordTrackKey="numero"
+          [columns]="columnasRegistros"
+          [rows]="registros"
+          [rowActions]="accionesRegistro"
+          (rowAction)="accionRegistro.set($event.action)"
+        />
+        @if (accionRegistro()) {
+          <p class="m-0 text-xs text-text-muted">Emitió «rowAction» con {{ accionRegistro() }}.</p>
+        }
       }
       @case ('siaf-table-controls') {
         <siaf-table-controls
@@ -191,6 +203,27 @@ export class EjemplosDatosComponent {
   ];
   /** Ejemplo sin navegación real: el enlace se queda en el catálogo. */
   readonly rutaDocumento = (): string => '/ui-kit';
+  readonly columnasRegistros: DocumentsRecordsColumn[] = [
+    { key: 'numero', label: 'N° registro', visibility: 'visible', group: 'default', widthClass: 'w-[160px]' },
+    { key: 'fecha', label: 'Fecha', visibility: 'visible', group: 'default', widthClass: 'w-[120px]' },
+  ];
+  readonly registros: DocumentsRecordsRow[] = [
+    { numero: '2026-EXTR-A-001', fecha: '15/05/2026' },
+    { numero: '2026-EXTR-A-002', fecha: '16/05/2026' },
+  ];
+  readonly accionesRegistro: DocumentsRecordsRowAction[] = [
+    { value: 'detalle', label: 'Ver detalle', icon: 'visibility' },
+    {
+      value: 'mas',
+      label: 'Más opciones',
+      icon: 'more_vert',
+      options: [
+        { value: 'confirmar-lista', label: 'Confirmar lista de extracción' },
+        { value: 'confirmar-clasificacion', label: 'Confirmar clasificación' },
+      ],
+    },
+  ];
+  readonly accionRegistro = signal('');
 
   readonly seleccionados = signal(0);
 

@@ -1,12 +1,15 @@
 import { NgClass } from '@angular/common';
-import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { NotificationsStateService } from '../../../core/realtime/notifications-state.service';
 import type { DocumentsRecordsColumn, DocumentsRecordsRow, DocumentsRecordsRowAction, DocumentsRecordsTab } from '../../types/documents-records.types';
 import { FlowStatus, FlowStatusTagComponent } from '../flow-status-tag/flow-status-tag.component';
+import { FocoDirective } from '../foco/foco.directive';
 import { IconComponent } from '../icon/icon.component';
+import { MenuComponent, MenuItem } from '../menu/menu.component';
 import { RecordStatus, RecordStatusTagComponent } from '../record-status-tag/record-status-tag.component';
+import { StatusTagComponent } from '../status-tag/status-tag.component';
 import { TooltipDirective } from '../tooltip/tooltip.directive';
 
 export type DocumentsRecordsSelectionChange = {
@@ -18,7 +21,12 @@ export type DocumentsRecordsSelectionChange = {
  * Tabla de las pestañas Documentos / Registros: columnas configurables, celdas por tipo
  * (enlace al documento, tag de flujo, tag de registro, check/equis), checkbox de selección y botón de historial.
  * Con `rowActions`, la fila de Registros trae en su lugar las acciones de la configuración (ver detalle, reasignar,
- * anular…), cada una como botón de ícono; la elegida sale por `rowAction`.
+ * anular…), cada una como botón de ícono; la elegida sale por `rowAction`. Una acción con `options` (los tres puntos)
+ * abre un `siaf-menu` flotante, fijo a la ventana para que la tabla con scroll no lo recorte; si no entra debajo del
+ * botón, se abre hacia arriba.
+ *
+ * Con `headerGroup` en las columnas, el encabezado lleva una fila más arriba que agrupa columnas seguidas
+ * (Registro, Asignación…), con divisores entre grupos; `kind: 'tag'` pinta el valor como etiqueta con `tagTones`.
  *
  * Es la tabla interna de `siaf-documents-records-page`; para una grilla nueva compón la grilla
  * estándar (`siaf-table-controls` arriba + `siaf-pagination Bottom` abajo) alrededor de ella.
@@ -65,20 +73,40 @@ export type DocumentsRecordsSelectionChange = {
 @Component({
   selector: 'siaf-documents-records-table',
   standalone: true,
-  imports: [FlowStatusTagComponent, IconComponent, NgClass, RecordStatusTagComponent, RouterLink, TooltipDirective],
+  imports: [FlowStatusTagComponent, FocoDirective, IconComponent, MenuComponent, NgClass, RecordStatusTagComponent, RouterLink, StatusTagComponent, TooltipDirective],
   template: `
     <div class="siaf-table-scroll min-w-0">
       <table class="w-full border-collapse text-left text-sm" [ngClass]="minWidthClass">
         <thead>
+          @if (gruposEncabezado().length) {
+            <!-- Fila de grupos: cada grupo abarca sus columnas seguidas; divisor a la derecha de cada grupo. -->
+            <tr class="bg-surface-high text-[10px] font-bold uppercase text-text">
+              @if (activeTab === 'documents') {
+                <th class="w-10 border-b border-[var(--sys-color-divider-strong)]" rowspan="2"></th>
+              }
+              @for (grupo of gruposEncabezado(); track $index) {
+                <th class="border-b border-r border-[var(--sys-color-divider-strong)] px-siaf-md py-siaf-sm text-center" [attr.colspan]="grupo.span">{{ grupo.label }}</th>
+              }
+              <th class="sticky right-0 w-14 border-l border-[var(--sys-color-divider-strong)] bg-surface-high px-siaf-sm py-siaf-sm" rowspan="2"><span class="sr-only">Acciones</span></th>
+            </tr>
+          }
           <tr class="bg-surface-high text-[10px] font-bold uppercase text-text">
-            @if (activeTab === 'documents') {
+            @if (activeTab === 'documents' && !gruposEncabezado().length) {
               <th class="w-10 rounded-l-siaf-sm px-siaf-sm py-siaf-sm"></th>
             }
-            @for (column of columns; track column.key) {
+            @for (column of columns; track column.key; let i = $index) {
               <!-- MFD RF-01: al superponer el mouse se muestra el texto completo de la columna -->
-              <th class="truncate px-siaf-md py-siaf-sm" siafTooltip [ngClass]="[column.widthClass || 'w-[180px]', column.align === 'right' ? 'text-right' : column.align === 'center' ? 'text-center' : 'text-left']">{{ column.label }}</th>
+              <th
+                class="truncate px-siaf-md py-siaf-sm"
+                siafTooltip
+                [class.border-r]="finDeGrupo(i)"
+                [class.border-[var(--sys-color-divider-strong)]]="finDeGrupo(i)"
+                [ngClass]="[column.widthClass || 'w-[180px]', column.align === 'right' ? 'text-right' : column.align === 'center' ? 'text-center' : 'text-left']"
+              >{{ column.label }}</th>
             }
-            <th class="sticky right-0 w-14 rounded-r-siaf-sm border-l border-[var(--sys-color-divider-strong)] bg-surface-high px-siaf-sm py-siaf-sm"></th>
+            @if (!gruposEncabezado().length) {
+              <th class="sticky right-0 w-14 rounded-r-siaf-sm border-l border-[var(--sys-color-divider-strong)] bg-surface-high px-siaf-sm py-siaf-sm"></th>
+            }
           </tr>
         </thead>
         <tbody>
@@ -108,6 +136,8 @@ export type DocumentsRecordsSelectionChange = {
                     <siaf-flow-status-tag [status]="flowStatus(row[column.key])" size="small" />
                   } @else if (column.kind === 'record-status') {
                     <siaf-record-status-tag [status]="recordStatus(row[column.key])" [size]="activeTab === 'records' ? 'small' : 'standard'" />
+                  } @else if (column.kind === 'tag') {
+                    <siaf-status-tag size="small" appearance="soft" [tone]="column.tagTones?.[$any(row[column.key])] ?? 'default'">{{ row[column.key] }}</siaf-status-tag>
                   } @else if (column.kind === 'boolean-icon') {
                     <siaf-icon [name]="row[column.key] === 'Sí' ? 'check' : 'close'" [size]="20" />
                     <span class="sr-only">{{ row[column.key] === 'Sí' ? 'Sí' : 'No' }}</span>
@@ -120,9 +150,24 @@ export type DocumentsRecordsSelectionChange = {
                 @if (activeTab === 'records' && rowActions.length) {
                   <span class="inline-flex items-center gap-siaf-xxs">
                     @for (accion of rowActions; track accion.value) {
-                      <button class="inline-flex size-8 items-center justify-center rounded-siaf-md transition hover:bg-surface-muted active:bg-[var(--sys-color-bg-states-dark-pressed)]" type="button" [attr.aria-label]="accion.label" [title]="accion.label" (click)="rowAction.emit({ action: accion.value, row })">
-                        <siaf-icon [name]="accion.icon ?? 'more_horiz'" [size]="20" />
-                      </button>
+                      @if (accion.options?.length) {
+                        <button
+                          class="inline-flex size-8 items-center justify-center rounded-siaf-md transition hover:bg-surface-muted active:bg-[var(--sys-color-bg-states-dark-pressed)]"
+                          type="button"
+                          aria-haspopup="menu"
+                          [attr.aria-expanded]="menuFila()?.row === row"
+                          [attr.aria-label]="accion.label"
+                          [title]="accion.label"
+                          [class.bg-surface-muted]="menuFila()?.row === row"
+                          (click)="abrirMenu(accion, row, $event)"
+                        >
+                          <siaf-icon [name]="accion.icon ?? 'more_vert'" [size]="20" />
+                        </button>
+                      } @else {
+                        <button class="inline-flex size-8 items-center justify-center rounded-siaf-md transition hover:bg-surface-muted active:bg-[var(--sys-color-bg-states-dark-pressed)]" type="button" [attr.aria-label]="accion.label" [title]="accion.label" (click)="accion.opensHistory ? historyOpened.emit(row) : rowAction.emit({ action: accion.value, row })">
+                          <siaf-icon [name]="accion.icon ?? 'more_horiz'" [size]="20" />
+                        </button>
+                      }
                     }
                   </span>
                 } @else {
@@ -136,6 +181,13 @@ export type DocumentsRecordsSelectionChange = {
         </tbody>
       </table>
     </div>
+
+    @if (menuFila(); as m) {
+      <button class="fixed inset-0 z-20 cursor-default bg-transparent" type="button" data-capa-cierre tabindex="-1" aria-hidden="true" (mousedown)="$event.preventDefault()" (click)="menuFila.set(null)"></button>
+      <div class="fixed z-30" [style.top.px]="m.top" [style.bottom.px]="m.bottom" [style.right.px]="m.right" siafFoco [siafFocoAtrapar]="false" (siafFocoEscape)="menuFila.set(null)" (siafFocoSalida)="menuFila.set(null)">
+        <siaf-menu density="compact" [items]="m.items" [leading]="m.conIconos ? 'icon' : 'none'" [width]="280" [ariaLabel]="m.label" (selected)="elegirOpcion($event)" (closed)="menuFila.set(null)" />
+      </div>
+    }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush
 })
@@ -143,7 +195,33 @@ export class DocumentsRecordsTableComponent {
   private readonly notificationsState = inject(NotificationsStateService);
 
   @Input() activeTab: DocumentsRecordsTab = 'documents';
-  @Input() columns: DocumentsRecordsColumn[] = [];
+  private readonly columnas = signal<DocumentsRecordsColumn[]>([]);
+  @Input() set columns(value: DocumentsRecordsColumn[]) {
+    this.columnas.set(value ?? []);
+  }
+  get columns(): DocumentsRecordsColumn[] {
+    return this.columnas();
+  }
+
+  /** Grupos del encabezado (columnas seguidas con el mismo `headerGroup`); vacío si ninguna columna lo tiene. */
+  readonly gruposEncabezado = computed(() => {
+    const columnas = this.columnas();
+    if (!columnas.some((c) => c.headerGroup)) return [];
+    const grupos: { label: string; span: number; fin: number }[] = [];
+    columnas.forEach((c, i) => {
+      const ultimo = grupos[grupos.length - 1];
+      if (ultimo && ultimo.label === (c.headerGroup ?? '')) {
+        ultimo.span++;
+        ultimo.fin = i;
+      } else grupos.push({ label: c.headerGroup ?? '', span: 1, fin: i });
+    });
+    return grupos;
+  });
+
+  /** La columna cierra un grupo del encabezado: lleva el divisor a su derecha. */
+  finDeGrupo(indice: number): boolean {
+    return this.gruposEncabezado().some((g) => g.fin === indice);
+  }
   @Input() rows: DocumentsRecordsRow[] = [];
   @Input() minWidthClass = '';
   @Input() recordTrackKey = '';
@@ -162,6 +240,36 @@ export class DocumentsRecordsTableComponent {
   }
   get rowActions(): DocumentsRecordsRowAction[] {
     return this.acciones();
+  }
+
+  /** Menú abierto de una acción con `options`: la fila y dónde se dibuja (debajo del botón, alineado a su derecha). */
+  readonly menuFila = signal<{ row: DocumentsRecordsRow; items: MenuItem[]; conIconos: boolean; label: string; top: number | null; bottom: number | null; right: number } | null>(null);
+
+  abrirMenu(accion: DocumentsRecordsRowAction, row: DocumentsRecordsRow, evento: Event): void {
+    if (this.menuFila()?.row === row) {
+      this.menuFila.set(null);
+      return;
+    }
+    const caja = (evento.currentTarget as HTMLElement).getBoundingClientRect();
+    const opciones = accion.options ?? [];
+    // Alto aproximado del menú compacto (32 px por opción + relleno): si no entra debajo del botón, se abre hacia arriba.
+    const alto = opciones.length * 32 + 16;
+    const haciaArriba = caja.bottom + 4 + alto > window.innerHeight && caja.top - 4 - alto >= 0;
+    this.menuFila.set({
+      row,
+      items: opciones.map((o) => ({ label: o.label, value: o.value, icon: o.icon })),
+      conIconos: opciones.some((o) => !!o.icon),
+      label: accion.label,
+      top: haciaArriba ? null : caja.bottom + 4,
+      bottom: haciaArriba ? window.innerHeight - caja.top + 4 : null,
+      right: window.innerWidth - caja.right,
+    });
+  }
+
+  elegirOpcion(valor: string): void {
+    const fila = this.menuFila()?.row;
+    this.menuFila.set(null);
+    if (fila) this.rowAction.emit({ action: valor, row: fila });
   }
 
   rowTrackValue(row: DocumentsRecordsRow, index: number): string | number {

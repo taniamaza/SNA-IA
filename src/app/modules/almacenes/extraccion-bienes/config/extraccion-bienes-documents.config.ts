@@ -18,23 +18,44 @@ const documentColumns: DocumentsRecordsColumn[] = [
   { key: 'entity', label: 'Entidad', visibility: 'visible', group: 'default', widthClass: 'w-[280px]' },
 ];
 
+/** Registros: una fila por lista de extracción, con los encabezados agrupados del diseño. */
 const recordColumns: DocumentsRecordsColumn[] = [
-  { key: 'number', label: 'N° extracción', visibility: 'visible', group: 'default', widthClass: 'w-[160px]' },
-  { key: 'tipo', label: 'Tipo', visibility: 'visible', group: 'default', widthClass: 'w-[120px]' },
-  { key: 'cartonizacion', label: 'Cartonización', visibility: 'visible', group: 'default', widthClass: 'w-[130px]', align: 'center', kind: 'boolean-icon' },
-  { key: 'pedidos', label: 'Pedidos', visibility: 'visible', group: 'default', widthClass: 'w-[90px]' },
-  { key: 'bienes', label: 'Bienes', visibility: 'visible', group: 'default', widthClass: 'w-[90px]' },
-  { key: 'operarios', label: 'Operarios', visibility: 'visible', group: 'default', widthClass: 'w-[100px]' },
-  { key: 'avance', label: 'Avance', visibility: 'visible', group: 'default', widthClass: 'w-[90px]' },
-  { key: 'fecha', label: 'Fecha', visibility: 'visible', group: 'default', widthClass: 'w-[110px]' },
-  { key: 'status', label: 'Estado', visibility: 'visible', group: 'default', widthClass: 'w-[130px]', kind: 'flow-status' },
+  { key: 'le', label: 'Lista de extracción', visibility: 'visible', group: 'default', widthClass: 'w-[180px]', headerGroup: 'Registro' },
+  {
+    key: 'estadoLista',
+    label: 'Estado',
+    visibility: 'visible',
+    group: 'default',
+    widthClass: 'w-[120px]',
+    kind: 'tag',
+    tagTones: { Liberado: 'info' },
+    headerGroup: 'Registro',
+  },
+  { key: 'metodo', label: 'Método', visibility: 'visible', group: 'default', widthClass: 'w-[180px]', headerGroup: 'Método de extracción' },
+  { key: 'politica', label: 'Política de inventario', visibility: 'visible', group: 'default', widthClass: 'w-[120px]', headerGroup: 'Método de extracción' },
+  { key: 'cartonizacion', label: 'Cartonización', visibility: 'visible', group: 'default', widthClass: 'w-[120px]', headerGroup: 'Método de extracción' },
+  { key: 'lpn', label: 'LPN', visibility: 'visible', group: 'default', widthClass: 'w-[120px]', headerGroup: 'Método de extracción' },
+  { key: 'codigo', label: 'Código', visibility: 'visible', group: 'default', widthClass: 'w-[100px]', headerGroup: 'Asignación' },
+  { key: 'operario', label: 'Operario', visibility: 'visible', group: 'default', widthClass: 'w-[260px]', headerGroup: 'Asignación' },
+  { key: 'pedidos', label: 'Pedidos', visibility: 'visible', group: 'default', widthClass: 'w-[120px]', align: 'center', headerGroup: 'Carga' },
+  { key: 'bienes', label: 'Bienes', visibility: 'visible', group: 'default', widthClass: 'w-[120px]', align: 'center', headerGroup: 'Carga' },
+  { key: 'volumen', label: 'Volumen', visibility: 'visible', group: 'default', widthClass: 'w-[120px]', align: 'center', headerGroup: 'Carga' },
+  { key: 'peso', label: 'Peso', visibility: 'visible', group: 'default', widthClass: 'w-[120px]', align: 'center', headerGroup: 'Carga' },
 ];
 
-/** Acciones de cada registro, como íconos directos: ver detalle, reasignar y anular. */
+/** Acciones de cada lista: reasignar, historial y, en los tres puntos, las confirmaciones. */
 export const ACCIONES_REGISTRO: DocumentsRecordsRowAction[] = [
-  { value: 'detalle', label: 'Ver detalle', icon: 'visibility' },
-  { value: 'reasignar', label: 'Reasignar', icon: 'swap_horiz' },
-  { value: 'anular', label: 'Anular', icon: 'cancel' },
+  { value: 'reasignar', label: 'Reasignar', icon: 'change_circle' },
+  { value: 'historial', label: 'Ver historial', icon: 'history', opensHistory: true },
+  {
+    value: 'mas',
+    label: 'Más opciones',
+    icon: 'more_vert',
+    options: [
+      { value: 'confirmar-lista', label: 'Confirmar lista de extracción' },
+      { value: 'confirmar-clasificacion', label: 'Confirmar clasificación' },
+    ],
+  },
 ];
 
 const filterCampoOptions: DocumentsRecordsFilterOption[] = [
@@ -64,7 +85,7 @@ export const EXTRACCION_BIENES_DOCUMENTS_CONFIG: DocumentsRecordsConfig = {
   documentColumns,
   recordColumns,
   documentTableMinWidthClass: 'min-w-[1300px]',
-  recordTableMinWidthClass: 'min-w-[1100px]',
+  recordTableMinWidthClass: 'min-w-[1720px]',
   recordRowActions: ACCIONES_REGISTRO,
   recordTrackKey: 'recordId',
   recordHistoryDocumentLabel: 'Solicitud de Extracción de bienes',

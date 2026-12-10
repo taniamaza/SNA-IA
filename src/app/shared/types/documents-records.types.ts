@@ -36,8 +36,18 @@ export type DocumentsRecordsColumn = {
   group: ColumnGroup;
   widthClass?: string;
   align?: 'left' | 'right' | 'center';
-  /** `boolean-icon` pinta un check (valor `'Sí'`) o una equis (cualquier otro valor) en lugar del texto. */
-  kind?: 'text' | 'document-link' | 'flow-status' | 'record-status' | 'boolean-icon';
+  /**
+   * `boolean-icon` pinta un check (valor `'Sí'`) o una equis (cualquier otro valor) en lugar del texto. `tag` pinta el
+   * valor como `siaf-status-tag` con el tono de `tagTones` (gris si el valor no está).
+   */
+  kind?: 'text' | 'document-link' | 'flow-status' | 'record-status' | 'boolean-icon' | 'tag';
+  /** Tono de la etiqueta por valor, para `kind: 'tag'` (p. ej. `{ Liberado: 'info' }`). */
+  tagTones?: Record<string, 'default' | 'info' | 'success' | 'warning' | 'danger'>;
+  /**
+   * Encabezado agrupado: las columnas seguidas con el mismo `headerGroup` comparten una celda arriba con ese texto
+   * (p. ej. «Registro», «Asignación»). Basta con que una columna lo tenga para que la tabla pinte las dos filas.
+   */
+  headerGroup?: string;
 };
 
 /**
@@ -47,6 +57,13 @@ export type DocumentsRecordsRowAction = {
   value: string;
   label: string;
   icon?: string;
+  /**
+   * Con opciones, el botón abre un menú (p. ej. el de tres puntos, `more_vert`) y lo que sale por `rowAction` es el
+   * `value` de la opción elegida, no el del botón.
+   */
+  options?: { value: string; label: string; icon?: string }[];
+  /** Abre el panel de historial de la página (sale por `historyOpened`, no por `rowAction`). */
+  opensHistory?: boolean;
 };
 
 export type DocumentsRecordsFilterOption = {

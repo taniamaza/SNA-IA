@@ -174,25 +174,18 @@ const PAGINACION_INICIAL: Paginacion = { pagina: 1, filas: 10 };
         </ng-template>
 
         @if (aprobada()) {
-          <!-- ── Aprobada: datos del registro, método, totales y listas por operario ── -->
-          <siaf-solicitude-form-card title="Datos de registro de extracción">
-            <!-- Sin recuadro ni sombra: los datos van directo en la tarjeta, como en el diseño. -->
-            <siaf-summary-card class="[&>section]:p-0! [&>section]:shadow-none! [&>section>div]:px-0!" [fields]="camposRegistro()" [maxPerRow]="4" [showIndicator]="false" [showClose]="false" />
-          </siaf-solicitude-form-card>
-
+          <!-- ── Aprobada: método y registros de las listas de extracción (con los totales) ── -->
           <siaf-solicitude-form-card title="Método de extracción">
             <!-- Sin recuadro ni sombra: los datos van directo en la tarjeta, como en el diseño. -->
             <siaf-summary-card class="[&>section]:p-0! [&>section]:shadow-none! [&>section>div]:px-0!" [fields]="camposMetodo()" [maxPerRow]="4" [showIndicator]="false" [showClose]="false" />
           </siaf-solicitude-form-card>
 
-          <siaf-solicitude-form-card title="Pedidos a extraer">
-            <ng-container [ngTemplateOutlet]="totalesPedidos" />
-          </siaf-solicitude-form-card>
-
-          <siaf-solicitude-form-card title="Listas de extracción por operario">
+          <siaf-solicitude-form-card title="Registros de listas de extracción">
             <span card-actions siafTooltip="Imprimir todas las listas de extracción">
               <siaf-button variant="outline" size="md" icon="print" [iconOnly]="true" ariaLabel="Imprimir todas las listas de extracción" (click)="imprimirListas()" />
             </span>
+
+            <ng-container [ngTemplateOutlet]="totalesPedidos" />
 
             <siaf-records-search-toolbar [value]="busquedaListas()" placeholder="Buscar" (valueChange)="busquedaListas.set($event)" (searchSubmit)="busquedaListas.set($event)">
               <ng-container actions>
@@ -200,17 +193,26 @@ const PAGINACION_INICIAL: Paginacion = { pagina: 1, filas: 10 };
               </ng-container>
             </siaf-records-search-toolbar>
 
-            <div class="siaf-table-shell">
+            <!-- Sin alto máximo: la lista desplegada se lee de corrido. Encabezado agrupado como en el diseño. -->
+            <div class="siaf-table-shell max-h-none!">
               <table class="siaf-table">
                 <thead>
                   <tr class="siaf-table-head-row">
-                    <th class="siaf-table-th w-12"></th>
-                    <th class="siaf-table-th">Lista de extracción (LE)</th>
+                    <th class="siaf-table-th w-12 border-b border-[var(--sys-color-divider-strong)]" rowspan="2"></th>
+                    <th class="siaf-table-th border-b border-r border-[var(--sys-color-divider-strong)] text-center" colspan="2">Registro</th>
+                    <th class="siaf-table-th border-b border-r border-[var(--sys-color-divider-strong)] text-center" colspan="2">Asignación</th>
+                    <th class="siaf-table-th border-b border-[var(--sys-color-divider-strong)] text-center" colspan="4">Carga</th>
+                    <th class="siaf-table-th siaf-table-sticky-cell" rowspan="2"><span class="sr-only">Acciones</span></th>
+                  </tr>
+                  <tr class="siaf-table-head-row">
+                    <th class="siaf-table-th">Lista de extracción</th>
+                    <th class="siaf-table-th border-r border-[var(--sys-color-divider-strong)]">Estado</th>
                     <th class="siaf-table-th">Código</th>
-                    <th class="siaf-table-th">Operario</th>
+                    <th class="siaf-table-th border-r border-[var(--sys-color-divider-strong)]">Operario</th>
+                    <th class="siaf-table-th text-center">Pedidos</th>
                     <th class="siaf-table-th text-center">Bienes</th>
-                    <th class="siaf-table-th text-center">Observación</th>
-                    <th class="siaf-table-th siaf-table-sticky-cell"><span class="sr-only">Acciones</span></th>
+                    <th class="siaf-table-th text-center">Volumen</th>
+                    <th class="siaf-table-th text-center">Peso</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -228,11 +230,15 @@ const PAGINACION_INICIAL: Paginacion = { pagina: 1, filas: 10 };
                           <siaf-icon [name]="abierta ? 'expand_less' : 'expand_more'" [size]="20" />
                         </button>
                       </td>
+                      @let carga = cargaDe(l.operario.codigo);
                       <td class="siaf-table-td whitespace-nowrap">{{ l.le }}</td>
+                      <td class="siaf-table-td"><siaf-status-tag tone="default" appearance="soft" size="small">Asignado</siaf-status-tag></td>
                       <td class="siaf-table-td">{{ l.operario.codigo }}</td>
                       <td class="siaf-table-td">{{ l.operario.nombre }}</td>
-                      <td class="siaf-table-td text-center">{{ bienesAsignados(l.operario.codigo) }}</td>
-                      <td class="siaf-table-td text-center">-</td>
+                      <td class="siaf-table-td text-center">{{ carga.pedidos }}</td>
+                      <td class="siaf-table-td text-center">{{ carga.bienes }}</td>
+                      <td class="siaf-table-td whitespace-nowrap text-center">{{ carga.volumen }}</td>
+                      <td class="siaf-table-td whitespace-nowrap text-center">{{ carga.peso }}</td>
                       <td class="siaf-table-td siaf-table-sticky-cell bg-surface!">
                         <span siafTooltip="Imprimir lista de extracción">
                           <siaf-button variant="text" size="sm" icon="print" [iconOnly]="true" [ariaLabel]="'Imprimir la lista ' + l.le" (click)="imprimirListas(l.operario.codigo)" />
@@ -241,7 +247,7 @@ const PAGINACION_INICIAL: Paginacion = { pagina: 1, filas: 10 };
                     </tr>
                     @if (abierta) {
                       <tr class="bg-[var(--sys-color-bg-surfaces-surface-low)]">
-                        <td colspan="7" class="py-siaf-md pl-12 pr-siaf-md">
+                        <td colspan="10" class="py-siaf-md pl-12 pr-siaf-md">
                           <div class="siaf-table-shell">
                             <table class="siaf-table">
                               <ng-container [ngTemplateOutlet]="cabeceraPedidos" [ngTemplateOutletContext]="{ seleccionable: false }" />
@@ -260,11 +266,21 @@ const PAGINACION_INICIAL: Paginacion = { pagina: 1, filas: 10 };
                       </tr>
                     }
                   } @empty {
-                    <tr><td colspan="7" class="siaf-table-td text-center">No se encontraron resultados.</td></tr>
+                    <tr><td colspan="10" class="siaf-table-td text-center">No se encontraron resultados.</td></tr>
                   }
                 </tbody>
               </table>
             </div>
+            <siaf-pagination
+              navigation="Activate"
+              position="Bottom"
+              [rowPage]="true"
+              [page]="1"
+              [pageSize]="25"
+              [rowsPerPage]="25"
+              [totalItems]="listasVisibles().length"
+              [totalPages]="1"
+            />
           </siaf-solicitude-form-card>
         } @else {
           <!-- ── Pedidos a extraer ── -->
@@ -626,16 +642,6 @@ export class SolicitudExtraccionComponent {
   );
 
   /** «Datos de registro de extracción» de la vista aprobada. */
-  readonly camposRegistro = computed<SummaryCardField[]>(() => {
-    const id = this.id();
-    const correlativo = id.replace(/\D/g, '').slice(-3).padStart(3, '0');
-    return [
-      { label: 'N° de extracción', value: `2026-EXTR-A-${correlativo}` },
-      { label: 'Fecha de registro', value: this.store.obtener(id)?.fecha ?? '' },
-      { label: 'Operarios asignados', value: this.operariosAsignados().length },
-    ];
-  });
-
   readonly camposMetodo = computed<SummaryCardField[]>(() => {
     const m = this.metodo();
     return [
@@ -779,8 +785,15 @@ export class SolicitudExtraccionComponent {
   }
 
   /** Cantidad de bienes de los pedidos que le tocan al operario. */
-  bienesAsignados(codigo: string): number {
-    return this.pedidosDe(codigo).reduce((s, p) => s + p.bienes, 0);
+  /** Carga de la lista de un operario: pedidos, bienes, volumen y peso. */
+  cargaDe(codigo: string): { pedidos: number; bienes: number; volumen: string; peso: string } {
+    const pedidos = this.pedidosDe(codigo);
+    return {
+      pedidos: pedidos.length,
+      bienes: pedidos.reduce((s, p) => s + p.bienes, 0),
+      volumen: `${formatoNumero(pedidos.reduce((s, p) => s + p.volumen, 0))} m³`,
+      peso: `${formatoMiles(pedidos.reduce((s, p) => s + p.peso, 0))} kg`,
+    };
   }
 
   pedidosDe(codigo: string): PedidoExtraccion[] {

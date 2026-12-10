@@ -5190,7 +5190,7 @@ export const MANIFIESTO_UI_KIT: readonly FichaComponente[] = [
     "capa": "ui",
     "importacion": "@siaf/ui/documents-records-table/documents-records-table.component",
     "archivo": "src/app/shared/ui/documents-records-table/documents-records-table.component.ts",
-    "descripcion": "Tabla de las pestañas Documentos / Registros: columnas configurables, celdas por tipo\n(enlace al documento, tag de flujo, tag de registro, check/equis), checkbox de selección y botón de historial.\nCon `rowActions`, la fila de Registros trae en su lugar las acciones de la configuración (ver detalle, reasignar,\nanular…), cada una como botón de ícono; la elegida sale por `rowAction`.\n\nEs la tabla interna de `siaf-documents-records-page`; para una grilla nueva compón la grilla\nestándar (`siaf-table-controls` arriba + `siaf-pagination Bottom` abajo) alrededor de ella.",
+    "descripcion": "Tabla de las pestañas Documentos / Registros: columnas configurables, celdas por tipo\n(enlace al documento, tag de flujo, tag de registro, check/equis), checkbox de selección y botón de historial.\nCon `rowActions`, la fila de Registros trae en su lugar las acciones de la configuración (ver detalle, reasignar,\nanular…), cada una como botón de ícono; la elegida sale por `rowAction`. Una acción con `options` (los tres puntos)\nabre un `siaf-menu` flotante, fijo a la ventana para que la tabla con scroll no lo recorte; si no entra debajo del\nbotón, se abre hacia arriba.\n\nCon `headerGroup` en las columnas, el encabezado lleva una fila más arriba que agrupa columnas seguidas\n(Registro, Asignación…), con divisores entre grupos; `kind: 'tag'` pinta el valor como etiqueta con `tagTones`.\n\nEs la tabla interna de `siaf-documents-records-page`; para una grilla nueva compón la grilla\nestándar (`siaf-table-controls` arriba + `siaf-pagination Bottom` abajo) alrededor de ella.",
     "usaSesion": false,
     "proyectaContenido": false,
     "entradas": [
@@ -5204,7 +5204,7 @@ export const MANIFIESTO_UI_KIT: readonly FichaComponente[] = [
       {
         "nombre": "columns",
         "tipo": "DocumentsRecordsColumn[]",
-        "porDefecto": "[]",
+        "porDefecto": null,
         "requerida": false,
         "descripcion": null
       },
@@ -5276,6 +5276,9 @@ export const MANIFIESTO_UI_KIT: readonly FichaComponente[] = [
     "aria": {
       "roles": [],
       "atributos": [
+        "aria-expanded",
+        "aria-haspopup",
+        "aria-hidden",
         "aria-label"
       ]
     },
@@ -5371,10 +5374,13 @@ export const MANIFIESTO_UI_KIT: readonly FichaComponente[] = [
       }
     ],
     "usa": [
+      "[siafFoco]",
       "[siafTooltip]",
       "siaf-flow-status-tag",
       "siaf-icon",
-      "siaf-record-status-tag"
+      "siaf-menu",
+      "siaf-record-status-tag",
+      "siaf-status-tag"
     ],
     "sinUso": false
   },
