@@ -4,6 +4,8 @@ import { NOMBRE_DOCUMENTO } from '../models/extraccion.model';
 /** Rutas e ids del proceso «Extracción de bienes». El id existe en `DEFAULT_PROCESS_TREE` (shared/utils/process-tree.util.ts). */
 export const PROCESS_ROUTE = '/procesos/extraccion-bienes';
 export const REQUEST_ROUTE = `${PROCESS_ROUTE}/solicitud`;
+/** Documento de modificación que reasigna los operarios de un registro. */
+export const MODIFICATION_ROUTE = `${PROCESS_ROUTE}/modificacion`;
 
 /** Hoja «Extracción de bienes» del árbol de procesos: arma las migas de pan. */
 export const PROCESS_ID = 'extraccion-bienes';

@@ -4,7 +4,8 @@
  */
 
 export type MetodoExtraccion = 'pedido' | 'agrupada';
-export type EstadoSolicitudExtraccion = 'Elaborado' | 'Verificado';
+/** Al verificar, la solicitud se aprueba automáticamente y se generan las listas de extracción. */
+export type EstadoSolicitudExtraccion = 'Elaborado' | 'Aprobado';
 
 export const CODIGO_DOCUMENTO = 'SEB';
 export const NOMBRE_DOCUMENTO = 'Solicitud de Extracción de bienes';
@@ -49,9 +50,9 @@ const TIPOS_PEDIDO = [
 const PRIORIDADES_PEDIDO = ['Urgente', 'Alta', 'Media', 'Baja'];
 
 /** Pedidos de muestra determinísticos, para probar la búsqueda y la paginación del panel «Seleccionar pedidos». */
-function generarPedidosMuestra(cantidad: number): PedidoExtraccion[] {
+function generarPedidosMuestra(cantidad: number, desde = 4): PedidoExtraccion[] {
   return Array.from({ length: cantidad }, (_, i) => {
-    const n = i + 4;
+    const n = i + desde;
     const t = TIPOS_PEDIDO[i % TIPOS_PEDIDO.length];
     return {
       codigo: `2026-${t.origen}-${t.sigla}-${String(n).padStart(3, '0')}`,
@@ -67,20 +68,31 @@ function generarPedidosMuestra(cantidad: number): PedidoExtraccion[] {
 }
 
 export const PEDIDOS_MUESTRA: PedidoExtraccion[] = [
-  { codigo: '2026-PAA-R-003', tipo: 'Regular', prioridad: 'Urgente', destinos: 2, bienes: 3, volumen: 0.68, peso: 30, fecha: '13/05/2026' },
+  { codigo: '2026-PAA-R-003', tipo: 'Regular', prioridad: 'Urgente', destinos: 2, bienes: 3, volumen: 0.63, peso: 23, fecha: '13/05/2026' },
   { codigo: '2026-PAA-R-002', tipo: 'Regular', prioridad: 'Alta', destinos: 1, bienes: 2, volumen: 0.42, peso: 18, fecha: '13/05/2026' },
   { codigo: '2026-PAA-D-002', tipo: 'Devolución', prioridad: 'Media', destinos: 1, bienes: 2, volumen: 0.3, peso: 12, fecha: '13/05/2026' },
   { codigo: '2026-OS-R-002', tipo: 'Rechazo', prioridad: 'Baja', destinos: 1, bienes: 1, volumen: 0.1, peso: 5, fecha: '13/05/2026' },
   ...generarPedidosMuestra(96),
 ];
 
+/** Pedidos de las listas de los registros ya generados (códigos aparte de los que se pueden elegir al crear). */
+export const PEDIDOS_REGISTROS: PedidoExtraccion[] = generarPedidosMuestra(110, 200);
+
+export const pedidoPorCodigo = (codigo: string): PedidoExtraccion | undefined =>
+  PEDIDOS_MUESTRA.find((p) => p.codigo === codigo) ?? PEDIDOS_REGISTROS.find((p) => p.codigo === codigo);
+
 export const OPERARIOS_MUESTRA: OperarioExtraccion[] = [
   { codigo: 'OP-001', nombre: 'Argandoña Vásquez, Gianmarco' },
   { codigo: 'OP-002', nombre: 'Pérez Saravia, José Alberto' },
   { codigo: 'OP-003', nombre: 'Martínez Quispe, Carlos Martín' },
   { codigo: 'OP-004', nombre: 'Fernández Solís, Carlos Felipe' },
-  { codigo: 'OP-005', nombre: 'Quispe Mamani, Rosa Elena' },
-  { codigo: 'OP-006', nombre: 'Huamán Torres, Luis Alberto' },
+];
+
+/** Operarios que se pueden elegir al reasignar: los de la creación y dos más. */
+export const OPERARIOS_REASIGNACION: OperarioExtraccion[] = [
+  ...OPERARIOS_MUESTRA,
+  { codigo: 'OP-005', nombre: 'Quispe Ramos, Juan Carlos' },
+  { codigo: 'OP-006', nombre: 'Torres Vega, Marco Antonio' },
 ];
 
 export const POLITICAS_INVENTARIO = [
@@ -126,7 +138,7 @@ export const SOLICITUDES_MUESTRA: SolicitudExtraccion[] = [
   {
     id: 'seb-0001',
     numero: 'SEB-00001-2026-MEF-DGA',
-    estado: 'Verificado',
+    estado: 'Aprobado',
     fecha: '12/05/2026',
     entidad: '0001 - Ministerio de Economía y Finanzas',
     pedidos: ['2026-PAA-D-002', '2026-OS-R-002'],
@@ -151,11 +163,21 @@ export const SOLICITUDES_MUESTRA: SolicitudExtraccion[] = [
 
 export type EstadoRegistroExtraccion = 'Registrado' | 'En proceso' | 'Finalizado';
 
+/** Lista de extracción de un registro: un operario y los pedidos que extrae. */
+export interface ListaExtraccion {
+  le: string;
+  operario: string;
+  pedidos: string[];
+}
+
 /** Registro de una extracción ya generada: lo que lista la pestaña «Registros». */
 export interface RegistroExtraccion {
   numero: string;
   tipo: 'Regular' | 'Devolución';
   cartonizacion: 'Sí' | 'No';
+  metodo: MetodoExtraccion;
+  politica: string;
+  listas: ListaExtraccion[];
   pedidos: number;
   bienes: number;
   operarios: number;
@@ -164,11 +186,86 @@ export interface RegistroExtraccion {
   estado: EstadoRegistroExtraccion;
 }
 
+/** Solo los registros que aún no terminaron se pueden reasignar. */
+export const ESTADOS_REASIGNABLES: EstadoRegistroExtraccion[] = ['Registrado', 'En proceso'];
+
+/** Totales de la fila a partir de sus listas. */
+export const conTotales = (r: Omit<RegistroExtraccion, 'pedidos' | 'bienes' | 'operarios'>): RegistroExtraccion => {
+  const pedidos = r.listas.flatMap((l) => l.pedidos);
+  return {
+    ...r,
+    pedidos: pedidos.length,
+    bienes: pedidos.reduce((s, c) => s + (pedidoPorCodigo(c)?.bienes ?? 0), 0),
+    operarios: r.listas.length,
+  };
+};
+
+let siguientePedido = 0;
+let siguienteLe = 1;
+/** Listas de muestra: 10 pedidos por operario, con códigos LE correlativos. */
+const listasMuestra = (operarios: string[]): ListaExtraccion[] =>
+  operarios.map((operario) => {
+    const pedidos = PEDIDOS_REGISTROS.slice(siguientePedido, siguientePedido + 10).map((p) => p.codigo);
+    siguientePedido += 10;
+    return { le: `LE-2026-A-${String(siguienteLe++).padStart(3, '0')}`, operario, pedidos };
+  });
+
+const registro = (
+  numero: string,
+  tipo: RegistroExtraccion['tipo'],
+  cartonizacion: RegistroExtraccion['cartonizacion'],
+  operarios: string[],
+  avance: number,
+  fecha: string,
+  estado: EstadoRegistroExtraccion,
+): RegistroExtraccion =>
+  conTotales({ numero, tipo, cartonizacion, metodo: 'pedido', politica: 'PEPS', listas: listasMuestra(operarios), avance, fecha, estado });
+
 export const REGISTROS_MUESTRA: RegistroExtraccion[] = [
-  { numero: '2026-EXTR-A-001', tipo: 'Regular', cartonizacion: 'No', pedidos: 2, bienes: 3, operarios: 2, avance: 100, fecha: '15/05/2026', estado: 'Finalizado' },
-  { numero: '2026-EXTR-A-002', tipo: 'Regular', cartonizacion: 'Sí', pedidos: 1, bienes: 2, operarios: 1, avance: 0, fecha: '16/05/2026', estado: 'En proceso' },
-  { numero: '2026-EXTR-A-003', tipo: 'Regular', cartonizacion: 'Sí', pedidos: 2, bienes: 3, operarios: 2, avance: 0, fecha: '16/05/2026', estado: 'En proceso' },
-  { numero: '2026-EXTR-A-004', tipo: 'Devolución', cartonizacion: 'No', pedidos: 2, bienes: 3, operarios: 2, avance: 50, fecha: '17/05/2026', estado: 'En proceso' },
-  { numero: '2026-EXTR-A-005', tipo: 'Regular', cartonizacion: 'Sí', pedidos: 2, bienes: 3, operarios: 2, avance: 0, fecha: '18/05/2026', estado: 'En proceso' },
-  { numero: '2026-EXTR-A-006', tipo: 'Regular', cartonizacion: 'Sí', pedidos: 2, bienes: 4, operarios: 2, avance: 0, fecha: '18/05/2026', estado: 'Registrado' },
+  registro('2026-EXTR-A-001', 'Regular', 'No', ['OP-001', 'OP-002'], 100, '15/05/2026', 'Finalizado'),
+  registro('2026-EXTR-A-002', 'Regular', 'Sí', ['OP-003'], 0, '16/05/2026', 'En proceso'),
+  registro('2026-EXTR-A-003', 'Regular', 'Sí', ['OP-001', 'OP-004'], 0, '16/05/2026', 'En proceso'),
+  registro('2026-EXTR-A-004', 'Devolución', 'No', ['OP-002', 'OP-003'], 50, '17/05/2026', 'En proceso'),
+  registro('2026-EXTR-A-005', 'Regular', 'Sí', ['OP-003', 'OP-004'], 0, '18/05/2026', 'En proceso'),
+  registro('2026-EXTR-A-006', 'Regular', 'Sí', ['OP-001', 'OP-002'], 0, '18/05/2026', 'Registrado'),
 ];
+
+/** Documento de modificación: reasigna los operarios de las listas de un registro. */
+export interface ModificacionExtraccion {
+  id: string;
+  numero: string;
+  registro: string;
+  estado: EstadoSolicitudExtraccion;
+  fecha: string;
+  entidad: string;
+  /** Las listas del registro cuando se abrió la modificación: con ellas se sabe qué cambió. */
+  originales: ListaExtraccion[];
+  /** Pedido → operario al que se reasigna. Las listas no se separan hasta verificar. */
+  reasignaciones: Record<string, string>;
+  /** Listas que resultan de aplicar las reasignaciones: son las que quedan al aprobar. */
+  listas: ListaExtraccion[];
+}
+
+/**
+ * Arma las listas finales: cada pedido reasignado sale de su lista y va a la del operario nuevo (si ese operario ya
+ * tiene lista, se suma a ella; si no, se arma una nueva sin código). Las listas que quedan vacías desaparecen.
+ */
+export const aplicarReasignaciones = (originales: ListaExtraccion[], reasignaciones: Record<string, string>): ListaExtraccion[] => {
+  const listas = originales.map((l) => ({ ...l, pedidos: l.pedidos.filter((p) => !reasignaciones[p] || reasignaciones[p] === l.operario) }));
+  for (const l of originales) {
+    for (const pedido of l.pedidos) {
+      const destino = reasignaciones[pedido];
+      if (!destino || destino === l.operario) continue;
+      const lista = listas.find((x) => x.operario === destino);
+      if (lista) lista.pedidos.push(pedido);
+      else listas.push({ le: '', operario: destino, pedidos: [pedido] });
+    }
+  }
+  return listas.filter((l) => l.pedidos.length > 0);
+};
+
+/** Mismo código, operario y pedidos: la lista no cambió y conserva su código LE al aprobar. */
+export const mismaLista = (a: ListaExtraccion, originales: ListaExtraccion[]): boolean => {
+  const b = originales.find((o) => o.le === a.le);
+  return !!a.le && !!b && a.operario === b.operario && a.pedidos.length === b.pedidos.length && a.pedidos.every((p) => b.pedidos.includes(p));
+};

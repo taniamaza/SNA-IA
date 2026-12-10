@@ -1,7 +1,9 @@
+import { NgClass, NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 
 import type { BreadcrumbItem } from '../../../../../shared/components/breadcrumb/breadcrumb.component';
+import { RecordsSearchToolbarComponent } from '../../../../../shared/components/records-search-toolbar/records-search-toolbar.component';
 import { PaginationComponent } from '../../../../../shared/components/pagination/pagination.component';
 import { TableControlsComponent } from '../../../../../shared/components/table-controls/table-controls.component';
 import { RequestApprovalModalsComponent } from '../../../../../shared/components/request-approval-modals/request-approval-modals.component';
@@ -12,16 +14,18 @@ import type { SolicitudeHeaderState } from '../../../../../shared/components/sol
 import { SolicitudePageLayoutComponent } from '../../../../../shared/components/solicitude-page-layout/solicitude-page-layout.component';
 import { buildProcessBreadcrumbs } from '../../../../../shared/utils/breadcrumbs.util';
 import { ActionTrackerComponent, ActionTrackerSummary } from '../../../../../shared/ui/action-tracker/action-tracker.component';
-import { KpiCardComponent } from '../../../../../shared/ui/kpi-card/kpi-card.component';
 import { AlertComponent } from '../../../../../shared/ui/alert/alert.component';
 import { ButtonComponent } from '../../../../../shared/ui/button/button.component';
 import { CheckboxComponent } from '../../../../../shared/ui/checkbox/checkbox.component';
 import { DocumentSummaryCardComponent } from '../../../../../shared/ui/document-summary-card/document-summary-card.component';
 import type { FlowStatus } from '../../../../../shared/ui/flow-status-tag/flow-status-tag.component';
+import { IconComponent } from '../../../../../shared/ui/icon/icon.component';
 import { RadioComponent } from '../../../../../shared/ui/radio/radio.component';
 import { SideNavComponent } from '../../../../../shared/ui/side-nav/side-nav.component';
 import { SwitchComponent } from '../../../../../shared/ui/switch/switch.component';
 import { SnackbarComponent } from '../../../../../shared/ui/snackbar/snackbar.component';
+import { StatusTagComponent } from '../../../../../shared/ui/status-tag/status-tag.component';
+import { TagComponent } from '../../../../../shared/ui/tag/tag.component';
 import { SummaryCardComponent, SummaryCardField } from '../../../../../shared/ui/summary-card/summary-card.component';
 import { TextFieldComponent } from '../../../../../shared/ui/text-field/text-field.component';
 import { TooltipDirective } from '../../../../../shared/ui/tooltip/tooltip.directive';
@@ -48,22 +52,27 @@ interface Paginacion {
   filas: number;
 }
 
-/** PDF de ejemplo de la lista de extracción: es el mismo para todos los operarios. */
+/** PDF de ejemplo de la lista de extracción: es el mismo para todos los operarios (se abre para imprimirlo). */
 const LISTA_EXTRACCION_PDF = 'assets/documentos/lista-extraccion-ejemplo.pdf';
 const PAGINACION_INICIAL: Paginacion = { pagina: 1, filas: 10 };
 
 /**
- * Solicitud de Extracción de bienes (creación): el responsable de logística elige los pedidos a extraer, define el
- * método de extracción y asigna operarios. El resumen y el aviso de abajo dicen qué falta para grabar; al grabar se
- * generan las listas de extracción por operario. Con datos de muestra y sin backend: la solicitud vive en
- * `ExtraccionStore` mientras la página no se recargue.
+ * Solicitud de Extracción de bienes: el responsable de logística elige los pedidos a extraer, define el método de
+ * extracción y asigna operarios. Al grabar queda Elaborada y se ve lo mismo en lectura; al verificar se aprueba
+ * automáticamente y el sistema genera las listas de extracción por operario, cada una con sus pedidos. Con datos de
+ * muestra y sin backend: la solicitud vive en `ExtraccionStore` mientras la página no se recargue.
  */
 @Component({
   selector: 'siaf-solicitud-extraccion',
   standalone: true,
   imports: [
+    NgClass,
+    NgTemplateOutlet,
     SolicitudePageLayoutComponent,
-    KpiCardComponent,
+    RecordsSearchToolbarComponent,
+    IconComponent,
+    StatusTagComponent,
+    TagComponent,
     SolicitudeInfoCardComponent,
     SolicitudeFormCardComponent,
     DocumentSummaryCardComponent,
@@ -90,7 +99,7 @@ const PAGINACION_INICIAL: Paginacion = { pagina: 1, filas: 10 };
         role="creator"
         [state]="estadoEncabezado()"
         heading="Extracción de bienes"
-        [secondaryText]="soloLectura() ? 'Consulta' : 'Creación'"
+        secondaryText="Creación"
         [showReturn]="true"
         [saveDisabled]="!puedeGrabar()"
         [verifyDisabled]="!guardada()"
@@ -101,6 +110,14 @@ const PAGINACION_INICIAL: Paginacion = { pagina: 1, filas: 10 };
         (verified)="modalVerificar.set(true)"
         (deleted)="modalEliminar.set(true)"
       >
+        @if (aprobada()) {
+          <siaf-alert
+            tone="info"
+            title="Listas de extracción generadas por el sistema"
+            description="El sistema generó las listas de extracción y asignó a cada operario los pedidos seleccionados."
+          />
+        }
+
         @if (guardada()) {
           <section class="grid gap-siaf-md lg:grid-cols-[1fr_360px]">
             <siaf-solicitude-info-card [fields]="camposEntidad()" />
@@ -110,318 +127,318 @@ const PAGINACION_INICIAL: Paginacion = { pagina: 1, filas: 10 };
           <siaf-solicitude-info-card [fields]="camposEntidad()" [captureOpenDate]="true" />
         }
 
-        @if (soloLectura()) {
-          <!-- ── Consulta: resumen, listas de extracción, LPN y trazabilidad ── -->
-          <siaf-solicitude-form-card title="Resumen de extracción">
-            <siaf-summary-card [fields]="camposConsulta()" [maxPerRow]="6" [bordered]="true" [showIndicator]="true" [showClose]="false" />
+        <!-- Totales de los pedidos: se repiten en la creación, en lectura y en la vista aprobada. -->
+        <ng-template #totalesPedidos>
+          <div class="grid gap-siaf-md sm:grid-cols-2 xl:grid-cols-4">
+            @for (t of tarjetasTotales(); track t.label) {
+              <div class="flex min-h-10 items-center gap-siaf-sm rounded-siaf-md bg-[var(--sys-color-bg-surfaces-highlight)] px-siaf-md py-siaf-sm">
+                <span class="min-w-0 flex-1 text-sm text-[var(--sys-color-text-neutral-low)]">{{ t.label }}</span>
+                <span class="text-sm font-bold text-[var(--sys-color-text-neutral-medium)]">{{ t.valor }}</span>
+              </div>
+            }
+          </div>
+        </ng-template>
+
+        <!-- Cabecera y celdas de la tabla de pedidos (la del formulario y la de cada lista de extracción). -->
+        <ng-template #cabeceraPedidos let-seleccionable="seleccionable">
+          <thead>
+            <tr class="siaf-table-head-row">
+              @if (seleccionable) {
+                <th class="siaf-table-th w-12"></th>
+              }
+              <th class="siaf-table-th">Código de pedido</th>
+              <th class="siaf-table-th">Tipo</th>
+              <th class="siaf-table-th">Prioridad</th>
+              <th class="siaf-table-th">Destino</th>
+              <th class="siaf-table-th text-center">Bienes</th>
+              <th class="siaf-table-th text-center">Fecha</th>
+              <th class="siaf-table-th text-center">Estado</th>
+              <th class="siaf-table-th siaf-table-sticky-cell"><span class="sr-only">Acciones</span></th>
+            </tr>
+          </thead>
+        </ng-template>
+
+        <ng-template #celdasPedido let-p>
+          <td class="siaf-table-td whitespace-nowrap">{{ p.codigo }}</td>
+          <td class="siaf-table-td">{{ p.tipo }}</td>
+          <td class="siaf-table-td">{{ p.prioridad }}</td>
+          <td class="siaf-table-td whitespace-nowrap"><siaf-tag size="small">{{ destino(p) }}</siaf-tag></td>
+          <td class="siaf-table-td text-center">{{ p.bienes }}</td>
+          <td class="siaf-table-td text-center">{{ p.fecha }}</td>
+          <td class="siaf-table-td text-center"><siaf-status-tag tone="default" appearance="soft" size="small">Recibido</siaf-status-tag></td>
+          <td class="siaf-table-td siaf-table-sticky-cell bg-surface!">
+            <span siafTooltip="Ver detalle del pedido">
+              <siaf-button variant="text" size="sm" icon="visibility" [iconOnly]="true" [ariaLabel]="'Ver el pedido ' + p.codigo" (click)="detallePedido.set(p)" />
+            </span>
+          </td>
+        </ng-template>
+
+        @if (aprobada()) {
+          <!-- ── Aprobada: datos del registro, método, totales y listas por operario ── -->
+          <siaf-solicitude-form-card title="Datos de registro de extracción">
+            <!-- Sin recuadro ni sombra: los datos van directo en la tarjeta, como en el diseño. -->
+            <siaf-summary-card class="[&>section]:p-0! [&>section]:shadow-none! [&>section>div]:px-0!" [fields]="camposRegistro()" [maxPerRow]="4" [showIndicator]="false" [showClose]="false" />
+          </siaf-solicitude-form-card>
+
+          <siaf-solicitude-form-card title="Método de extracción">
+            <!-- Sin recuadro ni sombra: los datos van directo en la tarjeta, como en el diseño. -->
+            <siaf-summary-card class="[&>section]:p-0! [&>section]:shadow-none! [&>section>div]:px-0!" [fields]="camposMetodo()" [maxPerRow]="4" [showIndicator]="false" [showClose]="false" />
+          </siaf-solicitude-form-card>
+
+          <siaf-solicitude-form-card title="Pedidos a extraer">
+            <ng-container [ngTemplateOutlet]="totalesPedidos" />
           </siaf-solicitude-form-card>
 
           <siaf-solicitude-form-card title="Listas de extracción por operario">
-            <span card-actions>
-              <siaf-button variant="outline" size="md" icon="file_download" (click)="descargarListas()">Descargar todas</siaf-button>
+            <span card-actions siafTooltip="Imprimir todas las listas de extracción">
+              <siaf-button variant="outline" size="md" icon="print" [iconOnly]="true" ariaLabel="Imprimir todas las listas de extracción" (click)="imprimirListas()" />
             </span>
-            <div class="siaf-table-shell">
-              <table class="siaf-table">
-                <thead>
-                  <tr class="siaf-table-head-row">
-                    <th class="siaf-table-th">Código</th>
-                    <th class="siaf-table-th">Operario</th>
-                    <th class="siaf-table-th">Lista de extracción (LE)</th>
-                    <th class="siaf-table-th text-right">Bienes asignados</th>
-                    <th class="siaf-table-th">Observación</th>
-                    <th class="siaf-table-th siaf-table-sticky-cell"><span class="sr-only">Acciones</span></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (l of listas(); track l.operario.codigo) {
-                    <tr class="siaf-table-row">
-                      <td class="siaf-table-td">{{ l.operario.codigo }}</td>
-                      <td class="siaf-table-td">{{ l.operario.nombre }}</td>
-                      <td class="siaf-table-td font-bold">{{ l.le }}</td>
-                      <td class="siaf-table-td text-right">{{ bienesAsignados(l.operario.codigo) }}</td>
-                      <td class="siaf-table-td">—</td>
-                      <td class="siaf-table-td siaf-table-sticky-cell">
-                        <span siafTooltip="Descargar lista de extracción">
-                          <siaf-button variant="text" size="sm" icon="file_download" [iconOnly]="true" [ariaLabel]="'Descargar la lista ' + l.le" (click)="descargarListas(l.operario.codigo)" />
-                        </span>
-                      </td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
-          </siaf-solicitude-form-card>
 
-          @if (lpnGenerados().length > 0) {
-            <siaf-solicitude-form-card title="LPN generados">
-              <span card-actions>
-                <siaf-button variant="outline" size="md" icon="file_download" (click)="descargarLpn()">Descargar todos</siaf-button>
-              </span>
-              <div class="siaf-table-shell">
-                <table class="siaf-table">
-                  <thead>
-                    <tr class="siaf-table-head-row">
-                      <th class="siaf-table-th">Código LPN</th>
-                      <th class="siaf-table-th">Tipo</th>
-                      <th class="siaf-table-th text-right">Bienes</th>
-                      <th class="siaf-table-th">Lista de extracción (LE)</th>
-                      <th class="siaf-table-th siaf-table-sticky-cell"><span class="sr-only">Acciones</span></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    @for (l of lpnGenerados(); track l.codigo) {
-                      <tr class="siaf-table-row">
-                        <td class="siaf-table-td">{{ l.codigo }}</td>
-                        <td class="siaf-table-td">{{ l.tipo }}</td>
-                        <td class="siaf-table-td text-right">{{ l.bienes }}</td>
-                        <td class="siaf-table-td">{{ l.le }}</td>
-                        <td class="siaf-table-td siaf-table-sticky-cell">
-                          <span siafTooltip="Descargar LPN">
-                            <siaf-button variant="text" size="sm" icon="file_download" [iconOnly]="true" [ariaLabel]="'Descargar el ' + l.codigo" (click)="descargarLpn(l.codigo)" />
-                          </span>
-                        </td>
-                      </tr>
-                    }
-                  </tbody>
-                </table>
-              </div>
-            </siaf-solicitude-form-card>
-          }
-
-          <siaf-action-tracker [showSummaryCards]="true" [showTabs]="false" [summaryItems]="trazabilidad()" />
-        } @else {
-        <!-- ── Pedidos a extraer ── -->
-        <siaf-solicitude-form-card title="Pedidos a extraer">
-          @if (!soloLectura()) {
-            <span card-actions>
-              <siaf-button variant="filled" size="md" icon="search" [iconOnly]="true" ariaLabel="Seleccionar pedidos" (click)="abrirPanelPedidos()" />
-            </span>
-          }
-
-          @if (pedidos().length === 0) {
-            <div class="flex min-h-[49px] items-center rounded-siaf-md bg-[var(--sys-color-bg-surfaces-surface-low)] px-siaf-md py-siaf-sm">
-              <p class="m-0 text-sm text-[var(--sys-color-text-neutral-medium)]">No se ha seleccionado ningún pedido. Haga clic en el botón para realizar una selección.</p>
-            </div>
-          } @else {
-            @if (pedidos().length >= 2) {
-              <div class="grid gap-siaf-md sm:grid-cols-2 xl:grid-cols-4">
-                <siaf-kpi-card title="Pedidos" [amount]="'' + totales().pedidos" tone="informative" icon="receipt_long" [showProgress]="false" [compact]="true" />
-                <siaf-kpi-card title="Bienes" [amount]="'' + totales().bienes" tone="informative" icon="inventory_2" [showProgress]="false" [compact]="true" />
-                <siaf-kpi-card title="Volumen total" [amount]="formatoNumero(totales().volumen) + ' m³'" tone="informative" icon="view_in_ar" [showProgress]="false" [compact]="true" />
-                <siaf-kpi-card title="Peso total" [amount]="formatoMiles(totales().peso) + ' kg'" tone="informative" icon="scale" [showProgress]="false" [compact]="true" />
-              </div>
-            }
-            <siaf-table-controls
-              selectAllLabel="Seleccionar todos los pedidos"
-              deleteLabel="Quitar pedidos seleccionados"
-              [showSelection]="!soloLectura()"
-              [showDeleteAction]="true"
-              [checked]="todosMarcados()"
-              [indeterminate]="marcados().length > 0 && !todosMarcados()"
-              [selectedCount]="marcados().length"
-              [page]="pagPedidos().pagina"
-              [pageSize]="pagPedidos().filas"
-              [totalItems]="pedidos().length"
-              [totalPages]="totalPaginas(pedidos().length, pagPedidos().filas)"
-              (selectionChange)="marcarTodos($event)"
-              (delete)="quitarMarcados()"
-              (previous)="irA(pagPedidos, -1, pedidos().length)"
-              (next)="irA(pagPedidos, 1, pedidos().length)"
-            />
+            <siaf-records-search-toolbar [value]="busquedaListas()" placeholder="Buscar" (valueChange)="busquedaListas.set($event)" (searchSubmit)="busquedaListas.set($event)">
+              <ng-container actions>
+                <siaf-button variant="text" size="md" icon="filter_list" [iconOnly]="true" ariaLabel="Filtros" />
+              </ng-container>
+            </siaf-records-search-toolbar>
 
             <div class="siaf-table-shell">
               <table class="siaf-table">
                 <thead>
                   <tr class="siaf-table-head-row">
                     <th class="siaf-table-th w-12"></th>
-                    <th class="siaf-table-th">Código de pedido</th>
-                    <th class="siaf-table-th">Tipo</th>
-                    <th class="siaf-table-th">Prioridad</th>
-                    <th class="siaf-table-th">Destino</th>
-                    <th class="siaf-table-th text-right">Bienes</th>
-                    <th class="siaf-table-th">Volumen</th>
-                    <th class="siaf-table-th">Fecha</th>
+                    <th class="siaf-table-th">Lista de extracción (LE)</th>
+                    <th class="siaf-table-th">Código</th>
+                    <th class="siaf-table-th">Operario</th>
+                    <th class="siaf-table-th text-center">Bienes</th>
+                    <th class="siaf-table-th text-center">Observación</th>
                     <th class="siaf-table-th siaf-table-sticky-cell"><span class="sr-only">Acciones</span></th>
                   </tr>
                 </thead>
                 <tbody>
-                  @for (p of paginaPedidos(); track p.codigo) {
+                  @for (l of listasVisibles(); track l.operario.codigo) {
+                    @let abierta = listasAbiertas().includes(l.operario.codigo);
                     <tr class="siaf-table-row">
                       <td class="siaf-table-td">
-                        @if (!soloLectura()) {
-                          <siaf-checkbox class="[&_label>span]:sr-only" [label]="'Seleccionar ' + p.codigo" [checked]="marcados().includes(p.codigo)" (checkedChange)="marcar(p.codigo, $event)" />
-                        }
+                        <button
+                          class="inline-flex size-6 items-center justify-center rounded-siaf-sm hover:bg-surface-muted"
+                          type="button"
+                          [attr.aria-expanded]="abierta"
+                          [attr.aria-label]="(abierta ? 'Ocultar' : 'Ver') + ' los pedidos de ' + l.le"
+                          (click)="alternarLista(l.operario.codigo)"
+                        >
+                          <siaf-icon [name]="abierta ? 'expand_less' : 'expand_more'" [size]="20" />
+                        </button>
                       </td>
-                      <td class="siaf-table-td">{{ p.codigo }}</td>
-                      <td class="siaf-table-td">{{ p.tipo }}</td>
-                      <td class="siaf-table-td">{{ p.prioridad }}</td>
-                      <td class="siaf-table-td">{{ destino(p) }}</td>
-                      <td class="siaf-table-td text-right">{{ p.bienes }}</td>
-                      <td class="siaf-table-td">{{ numero2(p.volumen) }} m³</td>
-                      <td class="siaf-table-td">{{ p.fecha }}</td>
-                      <td class="siaf-table-td siaf-table-sticky-cell">
-                        <span siafTooltip="Ver detalle del pedido">
-                          <siaf-button variant="text" size="sm" icon="visibility" [iconOnly]="true" [ariaLabel]="'Ver el pedido ' + p.codigo" (click)="detallePedido.set(p)" />
+                      <td class="siaf-table-td whitespace-nowrap">{{ l.le }}</td>
+                      <td class="siaf-table-td">{{ l.operario.codigo }}</td>
+                      <td class="siaf-table-td">{{ l.operario.nombre }}</td>
+                      <td class="siaf-table-td text-center">{{ bienesAsignados(l.operario.codigo) }}</td>
+                      <td class="siaf-table-td text-center">-</td>
+                      <td class="siaf-table-td siaf-table-sticky-cell bg-surface!">
+                        <span siafTooltip="Imprimir lista de extracción">
+                          <siaf-button variant="text" size="sm" icon="print" [iconOnly]="true" [ariaLabel]="'Imprimir la lista ' + l.le" (click)="imprimirListas(l.operario.codigo)" />
                         </span>
                       </td>
                     </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
-
-            <siaf-pagination
-              position="Bottom"
-              [rowPage]="true"
-              [page]="pagPedidos().pagina"
-              [pageSize]="pagPedidos().filas"
-              [rowsPerPage]="pagPedidos().filas"
-              [totalItems]="pedidos().length"
-              [totalPages]="totalPaginas(pedidos().length, pagPedidos().filas)"
-              (previous)="irA(pagPedidos, -1, pedidos().length)"
-              (next)="irA(pagPedidos, 1, pedidos().length)"
-              (rowsPerPageChange)="cambiarFilas(pagPedidos, $event)"
-            />
-          }
-        </siaf-solicitude-form-card>
-
-        <!-- ── Método de extracción ── -->
-        <siaf-solicitude-form-card title="Método de extracción" titleInfo="El método define cómo se reparten los pedidos entre los operarios.">
-          @if (pedidos().length === 0) {
-            <div class="flex min-h-[49px] items-center rounded-siaf-md bg-[var(--sys-color-bg-surfaces-surface-low)] px-siaf-md py-siaf-sm">
-              <p class="m-0 text-sm text-[var(--sys-color-text-neutral-medium)]">Seleccione al menos un pedido para configurar el método de extracción.</p>
-            </div>
-          } @else {
-            <div class="flex flex-col gap-siaf-md">
-              <siaf-radio-group
-                label="Método"
-                name="metodo-extraccion"
-                [inline]="true"
-                [required]="true"
-                [disabled]="soloLectura()"
-                [options]="opcionesMetodo"
-                [value]="metodo()"
-                (valueChange)="metodo.set($any($event))"
-              />
-              <div class="grid gap-x-siaf-xl gap-y-siaf-md md:grid-cols-3">
-                <siaf-input
-                  label="Política de inventario"
-                  type="select"
-                  placeholder="Seleccione la política"
-                  [required]="true"
-                  [disabled]="soloLectura()"
-                  [options]="politicas"
-                  [value]="politica()"
-                  (valueChange)="politica.set($any($event))"
-                />
-<siaf-input
-                  label="Cartonización"
-                  type="select"
-                  placeholder="Seleccione"
-                  [required]="true"
-                  [disabled]="soloLectura()"
-                  [options]="opcionesCartonizacion"
-                  [value]="cartonizacion()"
-                  (valueChange)="cartonizacion.set($any($event))"
-                />
-<siaf-input
-                  label="LPN"
-                  type="select"
-                  [disabled]="true"
-                  [options]="opcionesLpn()"
-                  [value]="lpn()"
-                />
-              </div>
-            </div>
-          }
-        </siaf-solicitude-form-card>
-
-        <!-- ── Operarios y listas de extracción ── -->
-        <siaf-solicitude-form-card title="Operarios y listas de extracción">
-          @if (!metodo()) {
-            <div class="flex min-h-[49px] items-center rounded-siaf-md bg-[var(--sys-color-bg-surfaces-surface-low)] px-siaf-md py-siaf-sm">
-              <p class="m-0 text-sm text-[var(--sys-color-text-neutral-medium)]">Elija el método de extracción para asignar operarios. Aquí se mostrará la distribución prevista antes de grabar.</p>
-            </div>
-          } @else {
-            <div class="flex items-center justify-between gap-siaf-md">
-              <div class="flex items-center gap-siaf-md">
-                @if (!soloLectura()) {
-                  <siaf-switch label="Asignar a todos" [checked]="todosAsignados()" (checkedChange)="asignarTodos($event)" />
-                }
-                <span class="text-sm text-[var(--sys-color-text-neutral-low)]">· {{ operariosAsignados().length }} asignado{{ operariosAsignados().length === 1 ? '' : 's' }} de {{ operarios.length }}</span>
-              </div>
-              <div class="flex items-center gap-siaf-md">
-                <siaf-pagination
-                  position="Top"
-                  [page]="pagOperarios().pagina"
-                  [pageSize]="pagOperarios().filas"
-                  [totalItems]="operarios.length"
-                  [totalPages]="totalPaginas(operarios.length, pagOperarios().filas)"
-                  (previous)="irA(pagOperarios, -1, operarios.length)"
-                  (next)="irA(pagOperarios, 1, operarios.length)"
-                />
-              </div>
-            </div>
-
-            <div class="siaf-table-shell">
-              <table class="siaf-table">
-                <thead>
-                  <tr class="siaf-table-head-row">
-                    <th class="siaf-table-th">Asignar</th>
-                    <th class="siaf-table-th">Código</th>
-                    <th class="siaf-table-th">Operario</th>
-                    <th class="siaf-table-th">Zona</th>
-                    @if (soloLectura()) {
-                      <th class="siaf-table-th">Asignación prevista</th>
-                      <th class="siaf-table-th">Lista de extracción (LE)</th>
+                    @if (abierta) {
+                      <tr class="bg-[var(--sys-color-bg-surfaces-surface-low)]">
+                        <td colspan="7" class="py-siaf-md pl-12 pr-siaf-md">
+                          <div class="siaf-table-shell">
+                            <table class="siaf-table">
+                              <ng-container [ngTemplateOutlet]="cabeceraPedidos" [ngTemplateOutletContext]="{ seleccionable: false }" />
+                              <tbody>
+                                @for (p of pedidosDe(l.operario.codigo); track p.codigo) {
+                                  <tr class="siaf-table-row">
+                                    <ng-container [ngTemplateOutlet]="celdasPedido" [ngTemplateOutletContext]="{ $implicit: p }" />
+                                  </tr>
+                                } @empty {
+                                  <tr><td colspan="8" class="siaf-table-td text-center">Sin pedidos asignados.</td></tr>
+                                }
+                              </tbody>
+                            </table>
+                          </div>
+                        </td>
+                      </tr>
                     }
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (o of paginaOperarios(); track o.codigo) {
-                    @let asignado = operariosAsignados().includes(o.codigo);
-                    <tr class="siaf-table-row" [class.bg-[var(--sys-color-bg-surfaces-surface-low)]]="asignado">
-                      <td class="siaf-table-td">
-                        <siaf-switch
-                          [ariaLabel]="'Asignar a ' + o.nombre"
-                          [checked]="asignado"
-                          [disabled]="soloLectura()"
-                          (checkedChange)="alternarOperario(o.codigo)"
-                        />
-                      </td>
-                      <td class="siaf-table-td">{{ o.codigo }}</td>
-                      <td class="siaf-table-td">{{ o.nombre }}</td>
-                      <td class="siaf-table-td">—</td>
-                      @if (soloLectura()) {
-                        <td class="siaf-table-td">{{ asignacionPrevista(o.codigo) }}</td>
-                        <td class="siaf-table-td text-[var(--sys-color-text-neutral-low)]">{{ asignado ? 'Generada' : '—' }}</td>
-                      }
-                    </tr>
+                  } @empty {
+                    <tr><td colspan="7" class="siaf-table-td text-center">No se encontraron resultados.</td></tr>
                   }
                 </tbody>
               </table>
             </div>
-
-            <siaf-pagination
-              position="Bottom"
-              [rowPage]="true"
-              [page]="pagOperarios().pagina"
-              [pageSize]="pagOperarios().filas"
-              [rowsPerPage]="pagOperarios().filas"
-              [totalItems]="operarios.length"
-              [totalPages]="totalPaginas(operarios.length, pagOperarios().filas)"
-              (previous)="irA(pagOperarios, -1, operarios.length)"
-              (next)="irA(pagOperarios, 1, operarios.length)"
-              (rowsPerPageChange)="cambiarFilas(pagOperarios, $event)"
-            />
-          }
-        </siaf-solicitude-form-card>
-
-        @if (faltantes().length === 0) {
-          <siaf-alert tone="success" title="Información completa" description="Al grabar se generan las listas de extracción por operario." />
+          </siaf-solicitude-form-card>
         } @else {
-          <siaf-alert tone="info" title="Información pendiente para grabar" [description]="'Complete: ' + faltantes().join(', ') + '.'" />
+          <!-- ── Pedidos a extraer ── -->
+          <siaf-solicitude-form-card title="Pedidos a extraer">
+            @if (!soloLectura()) {
+              <span card-actions>
+                <siaf-button variant="filled" size="md" icon="search" [iconOnly]="true" ariaLabel="Seleccionar pedidos" (click)="abrirPanelPedidos()" />
+              </span>
+            }
+
+            @if (pedidos().length === 0) {
+              <div class="flex min-h-[49px] items-center rounded-siaf-md bg-[var(--sys-color-bg-surfaces-surface-low)] px-siaf-md py-siaf-sm">
+                <p class="m-0 text-sm text-[var(--sys-color-text-neutral-medium)]">No se ha seleccionado ningún pedido. Haga clic en el botón para realizar una selección.</p>
+              </div>
+            } @else {
+              <ng-container [ngTemplateOutlet]="totalesPedidos" />
+
+              <siaf-records-search-toolbar [value]="busquedaTabla()" placeholder="Buscar" (valueChange)="buscarEnTabla($event)" (searchSubmit)="buscarEnTabla($event)">
+                <ng-container actions>
+                  <siaf-button variant="text" size="md" icon="filter_list" [iconOnly]="true" ariaLabel="Filtros" />
+                </ng-container>
+              </siaf-records-search-toolbar>
+
+              <siaf-table-controls
+                selectAllLabel="Seleccionar todos los pedidos"
+                deleteLabel="Quitar pedidos seleccionados"
+                [showSelection]="!soloLectura()"
+                [showDeleteAction]="!soloLectura()"
+                [checked]="todosMarcados()"
+                [indeterminate]="marcados().length > 0 && !todosMarcados()"
+                [selectedCount]="marcados().length"
+                [page]="pagPedidos().pagina"
+                [pageSize]="pagPedidos().filas"
+                [totalItems]="pedidosTabla().length"
+                [totalPages]="totalPaginas(pedidosTabla().length, pagPedidos().filas)"
+                (selectionChange)="marcarTodos($event)"
+                (delete)="quitarMarcados()"
+                (previous)="irA(pagPedidos, -1, pedidosTabla().length)"
+                (next)="irA(pagPedidos, 1, pedidosTabla().length)"
+              />
+
+              <div class="siaf-table-shell">
+                <table class="siaf-table">
+                  <ng-container [ngTemplateOutlet]="cabeceraPedidos" [ngTemplateOutletContext]="{ seleccionable: !soloLectura() }" />
+                  <tbody>
+                    @for (p of paginaPedidos(); track p.codigo) {
+                      <tr class="siaf-table-row" [ngClass]="marcados().includes(p.codigo) ? 'bg-[var(--sys-color-bg-states-light-selected)]!' : ''">
+                        @if (!soloLectura()) {
+                          <td class="siaf-table-td">
+                            <siaf-checkbox class="[&_label>span]:sr-only" [label]="'Seleccionar ' + p.codigo" [checked]="marcados().includes(p.codigo)" (checkedChange)="marcar(p.codigo, $event)" />
+                          </td>
+                        }
+                        <ng-container [ngTemplateOutlet]="celdasPedido" [ngTemplateOutletContext]="{ $implicit: p }" />
+                      </tr>
+                    } @empty {
+                      <tr><td [attr.colspan]="soloLectura() ? 8 : 9" class="siaf-table-td text-center">No se encontraron resultados.</td></tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+
+              <siaf-pagination
+                position="Bottom"
+                [rowPage]="true"
+                [page]="pagPedidos().pagina"
+                [pageSize]="pagPedidos().filas"
+                [rowsPerPage]="pagPedidos().filas"
+                [totalItems]="pedidosTabla().length"
+                [totalPages]="totalPaginas(pedidosTabla().length, pagPedidos().filas)"
+                (previous)="irA(pagPedidos, -1, pedidosTabla().length)"
+                (next)="irA(pagPedidos, 1, pedidosTabla().length)"
+                (rowsPerPageChange)="cambiarFilas(pagPedidos, $event)"
+              />
+            }
+          </siaf-solicitude-form-card>
+
+          <!-- ── Método de extracción ── -->
+          <siaf-solicitude-form-card title="Método de extracción">
+            @if (pedidos().length === 0) {
+              <div class="flex min-h-[49px] items-center rounded-siaf-md bg-[var(--sys-color-bg-surfaces-surface-low)] px-siaf-md py-siaf-sm">
+                <p class="m-0 text-sm text-[var(--sys-color-text-neutral-medium)]">Seleccione al menos un pedido para configurar el método de extracción.</p>
+              </div>
+            } @else {
+              <div class="flex flex-col gap-siaf-md">
+                <siaf-radio-group
+                  label="Método"
+                  name="metodo-extraccion"
+                  [inline]="true"
+                  [disabled]="soloLectura()"
+                  [options]="opcionesMetodo"
+                  [value]="metodo()"
+                  (valueChange)="metodo.set($any($event))"
+                />
+                <div class="grid gap-siaf-md md:grid-cols-3">
+                  <siaf-input
+                    label="Política de inventario"
+                    type="select"
+                    [required]="true"
+                    [disabled]="soloLectura()"
+                    [options]="politicas"
+                    [value]="politica()"
+                    (valueChange)="politica.set($any($event))"
+                  />
+                  <siaf-input
+                    label="Cartonización"
+                    type="select"
+                    [required]="true"
+                    [disabled]="soloLectura()"
+                    [options]="opcionesCartonizacion"
+                    [value]="cartonizacion()"
+                    (valueChange)="cartonizacion.set($any($event))"
+                  />
+                  <siaf-input label="LPN" [required]="!lpn()" [disabled]="true" [value]="lpn()" />
+                </div>
+              </div>
+            }
+          </siaf-solicitude-form-card>
+
+          <!-- ── Asignación de operarios ── -->
+          <siaf-solicitude-form-card title="Asignación de operarios">
+            @if (soloLectura()) {
+              <div class="siaf-table-shell">
+                <table class="siaf-table">
+                  <thead>
+                    <tr class="siaf-table-head-row">
+                      <th class="siaf-table-th w-[150px]">Código</th>
+                      <th class="siaf-table-th">Operario</th>
+                      <th class="siaf-table-th w-[120px] text-center">Zona</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (o of operariosElegidos(); track o.codigo) {
+                      <tr class="siaf-table-row">
+                        <td class="siaf-table-td">{{ o.codigo }}</td>
+                        <td class="siaf-table-td">{{ o.nombre }}</td>
+                        <td class="siaf-table-td text-center">-</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            } @else {
+              <siaf-switch label="Asignar a todos" [checked]="todosAsignados()" (checkedChange)="asignarTodos($event)" />
+              <div class="siaf-table-shell">
+                <table class="siaf-table">
+                  <thead>
+                    <tr class="siaf-table-head-row">
+                      <th class="siaf-table-th w-[100px]">Asignar</th>
+                      <th class="siaf-table-th w-[150px]">Código</th>
+                      <th class="siaf-table-th">Operario</th>
+                      <th class="siaf-table-th w-[120px] text-center">Zona</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (o of operarios; track o.codigo) {
+                      @let asignado = operariosAsignados().includes(o.codigo);
+                      <tr class="siaf-table-row" [ngClass]="asignado ? 'bg-[var(--sys-color-bg-states-light-selected)]!' : ''">
+                        <td class="siaf-table-td">
+                          <siaf-switch [ariaLabel]="'Asignar a ' + o.nombre" [checked]="asignado" (checkedChange)="alternarOperario(o.codigo)" />
+                        </td>
+                        <td class="siaf-table-td">{{ o.codigo }}</td>
+                        <td class="siaf-table-td">{{ o.nombre }}</td>
+                        <td class="siaf-table-td text-center">-</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
+          </siaf-solicitude-form-card>
         }
+
+        @if (guardada() && !editando()) {
+          <siaf-action-tracker [showSummaryCards]="true" [showTabs]="false" [summaryItems]="trazabilidad()" />
         }
       </siaf-solicitude-page-layout>
 
@@ -523,16 +540,20 @@ export class SolicitudExtraccionComponent {
   readonly modalEliminar = signal(false);
   readonly aviso = signal('');
   readonly pagPedidos = signal<Paginacion>({ ...PAGINACION_INICIAL });
-  readonly pagOperarios = signal<Paginacion>({ ...PAGINACION_INICIAL });
+
+  readonly busquedaTabla = signal('');
+  readonly busquedaListas = signal('');
+  readonly listasAbiertas = signal<string[]>([]);
 
   readonly guardada = computed(() => this.id() !== '' && this.store.obtener(this.id()) !== undefined);
+  readonly aprobada = computed(() => this.store.obtener(this.id())?.estado === 'Aprobado');
   readonly numero = computed(() => this.store.obtener(this.id())?.numero ?? '');
   readonly soloLectura = computed(() => this.guardada() && !this.editando());
   readonly estadoDocumento = computed<FlowStatus>(() => (this.store.obtener(this.id())?.estado ?? 'Elaborado') as FlowStatus);
   readonly estadoEncabezado = computed<SolicitudeHeaderState>(() => {
     if (!this.guardada()) return 'new';
     if (this.editando()) return 'edit';
-    return this.store.obtener(this.id())?.estado === 'Verificado' ? 'verified' : 'elaborated';
+    return this.aprobada() ? 'approved' : 'elaborated';
   });
   readonly breadcrumbs = computed<BreadcrumbItem[]>(() => buildProcessBreadcrumbs(PROCESS_ID, PROCESS_ROUTE, 'Extracción de bienes'));
 
@@ -551,9 +572,14 @@ export class SolicitudExtraccionComponent {
 
   readonly pagPanel = signal<Paginacion>({ ...PAGINACION_INICIAL });
   readonly paginaPanel = computed(() => this.cortar(this.pedidosFiltrados(), this.pagPanel()));
-  readonly paginaPedidos = computed(() => this.cortar(this.pedidos(), this.pagPedidos()));
-  readonly paginaOperarios = computed(() => this.cortar(this.operarios, this.pagOperarios()));
+  /** Pedidos de la tabla del formulario, con la búsqueda aplicada. */
+  readonly pedidosTabla = computed(() => {
+    const texto = this.busquedaTabla().trim().toLowerCase();
+    return this.pedidos().filter((p) => !texto || [p.codigo, p.tipo, p.prioridad].some((v) => v.toLowerCase().includes(texto)));
+  });
+  readonly paginaPedidos = computed(() => this.cortar(this.pedidosTabla(), this.pagPedidos()));
   readonly todosMarcados = computed(() => this.pedidos().length > 0 && this.marcados().length === this.pedidos().length);
+  readonly operariosElegidos = computed(() => this.operarios.filter((o) => this.operariosAsignados().includes(o.codigo)));
 
   readonly totales = computed(() => {
     const p = this.pedidos();
@@ -565,13 +591,23 @@ export class SolicitudExtraccionComponent {
     };
   });
 
-  /** Reparto previsto: los pedidos se distribuyen por turnos entre los operarios asignados. */
+  readonly tarjetasTotales = computed(() => {
+    const t = this.totales();
+    return [
+      { label: 'Pedidos totales:', valor: String(t.pedidos) },
+      { label: 'Bienes totales:', valor: String(t.bienes) },
+      { label: 'Volumen total:', valor: `${formatoNumero(t.volumen)} m³` },
+      { label: 'Peso total:', valor: `${formatoMiles(t.peso)} kg` },
+    ];
+  });
+
+  /** Reparto: los pedidos, en orden, se dividen en bloques seguidos entre los operarios asignados. */
   private readonly reparto = computed(() => {
-    const asignados = this.operarios.filter((o) => this.operariosAsignados().includes(o.codigo));
+    const asignados = this.operariosElegidos();
     const mapa = new Map<string, PedidoExtraccion[]>();
-    asignados.forEach((o) => mapa.set(o.codigo, []));
-    if (asignados.length === 0) return mapa;
-    this.pedidos().forEach((p, i) => mapa.get(asignados[i % asignados.length].codigo)!.push(p));
+    const pedidos = this.pedidos();
+    const porOperario = Math.ceil(pedidos.length / Math.max(1, asignados.length));
+    asignados.forEach((o, i) => mapa.set(o.codigo, pedidos.slice(i * porOperario, (i + 1) * porOperario)));
     return mapa;
   });
 
@@ -579,70 +615,53 @@ export class SolicitudExtraccionComponent {
   readonly lpn = computed(() => etiquetaLpn(this.cartonizacion()));
   readonly opcionesLpn = computed(() => (this.lpn() ? [{ label: this.lpn(), value: this.lpn() }] : []));
 
-  readonly faltantes = computed(() => {
-    const falta: string[] = [];
-    if (this.pedidos().length === 0) falta.push('pedidos');
-    if (!this.metodo()) falta.push('método de extracción');
-    if (!this.politica()) falta.push('política de inventario');
-    if (!this.cartonizacion()) falta.push('cartonización');
-    if (!this.lpn()) falta.push('LPN');
-    if (this.operariosAsignados().length === 0) falta.push('operarios');
-    return falta;
-  });
-  readonly puedeGrabar = computed(() => this.faltantes().length === 0 && !this.soloLectura());
+  readonly puedeGrabar = computed(
+    () =>
+      !this.soloLectura() &&
+      this.pedidos().length > 0 &&
+      !!this.metodo() &&
+      !!this.politica() &&
+      !!this.cartonizacion() &&
+      this.operariosAsignados().length > 0,
+  );
 
-  /** Resumen de la vista de consulta (con N.º de extracción y fecha de registro). */
-  readonly camposConsulta = computed<SummaryCardField[]>(() => {
+  /** «Datos de registro de extracción» de la vista aprobada. */
+  readonly camposRegistro = computed<SummaryCardField[]>(() => {
     const id = this.id();
-    const registro = this.store.obtener(id);
     const correlativo = id.replace(/\D/g, '').slice(-3).padStart(3, '0');
     return [
       { label: 'N° de extracción', value: `2026-EXTR-A-${correlativo}` },
-      { label: 'Fecha de registro', value: registro?.fecha ?? '—' },
-      ...this.camposResumen(),
+      { label: 'Fecha de registro', value: this.store.obtener(id)?.fecha ?? '' },
+      { label: 'Operarios asignados', value: this.operariosAsignados().length },
+    ];
+  });
+
+  readonly camposMetodo = computed<SummaryCardField[]>(() => {
+    const m = this.metodo();
+    return [
+      { label: 'Método de extracción', value: m ? ETIQUETA_METODO[m] : '' },
+      { label: 'Política de inventario', value: this.politica() },
+      { label: 'Cartonización', value: this.cartonizacion() === 'si' ? 'SÍ' : 'NO' },
+      { label: 'LPN', value: this.cartonizacion() === 'si' ? 'Generados' : 'Ciegos' },
     ];
   });
 
   /** Una lista de extracción (LE) por operario asignado, numeradas en el orden de la tabla. */
   readonly listas = computed(() =>
-    this.operarios
-      .filter((o) => this.operariosAsignados().includes(o.codigo))
-      .map((operario, i) => ({ operario, le: `2026-LE-${String(i + 1).padStart(6, '0')}` })),
+    this.operariosElegidos().map((operario, i) => ({ operario, le: `LE-2026-A-${String(25 + i).padStart(3, '0')}` })),
   );
-
-  /** Con cartonización se generan LPN: uno por lista de extracción que tiene bienes. */
-  readonly lpnGenerados = computed(() => {
-    if (this.cartonizacion() !== 'si') return [];
-    return this.listas()
-      .map((l) => ({ le: l.le, bienes: (this.reparto().get(l.operario.codigo) ?? []).reduce((s, p) => s + p.bienes, 0) }))
-      .filter((l) => l.bienes > 0)
-      .map((l, i) => ({ codigo: `LPN-2026-${String(i + 1).padStart(5, '0')}`, tipo: 'Caja', bienes: l.bienes, le: l.le }));
+  readonly listasVisibles = computed(() => {
+    const texto = this.busquedaListas().trim().toLowerCase();
+    return this.listas().filter((l) => !texto || [l.operario.codigo, l.operario.nombre, l.le].some((v) => v.toLowerCase().includes(texto)));
   });
 
   readonly trazabilidad = computed<ActionTrackerSummary[]>(() => {
     const registro = this.store.obtener(this.id());
-    const verificado = registro?.estado === 'Verificado';
+    const aprobada = registro?.estado === 'Aprobado';
     return [
       { label: 'Elaborado por', actionBy: 'RICARDO JOHN DOE BUSTAMANTE', date: registro?.fecha ?? '' },
-      { label: 'Verificado por', actionBy: verificado ? 'RICARDO JOHN DOE BUSTAMANTE' : '', date: verificado ? (registro?.fecha ?? '') : '' },
-      { label: 'Aprobado por', actionBy: '', date: '' },
-    ];
-  });
-
-  readonly camposResumen = computed<SummaryCardField[]>(() => {
-    const t = this.totales();
-    const hay = t.pedidos > 0;
-    const m = this.metodo();
-    return [
-      { label: 'Pedidos', value: hay ? t.pedidos : '—' },
-      { label: 'Bienes', value: hay ? t.bienes : '—' },
-      { label: 'Volumen', value: hay ? `${formatoNumero(t.volumen)} m³` : '—' },
-      { label: 'Peso', value: hay ? `${t.peso} kg` : '—' },
-      { label: 'Método de extracción', value: m ? ETIQUETA_METODO[m] : '—' },
-      { label: 'Política de inventario', value: this.politica() || '—' },
-      { label: 'Cartonización', value: this.cartonizacion() === 'si' ? 'Con cartonización' : this.cartonizacion() === 'no' ? 'Sin cartonización' : '—' },
-      { label: 'LPN', value: this.lpn() || '—' },
-      { label: 'Operarios asignados', value: this.operariosAsignados().length || '—' },
+      { label: 'Verificado por', actionBy: aprobada ? 'RICARDO JOHN DOE BUSTAMANTE' : '', date: aprobada ? (registro?.fecha ?? '') : '' },
+      { label: 'Aprobado por', actionBy: aprobada ? 'APROBACIÓN AUTOMÁTICA' : '', date: aprobada ? (registro?.fecha ?? '') : '' },
     ];
   });
 
@@ -652,7 +671,11 @@ export class SolicitudExtraccionComponent {
       void this.router.navigateByUrl(PROCESS_ROUTE);
       return;
     }
-    if (existente) this.cargar(existente.id);
+    if (existente) {
+      this.cargar(existente.id);
+      // La primera lista llega abierta, como en el diseño.
+      this.listasAbiertas.set(this.listas().slice(0, 1).map((l) => l.operario.codigo));
+    }
   }
 
   private cargar(id: string): void {
@@ -668,10 +691,6 @@ export class SolicitudExtraccionComponent {
   // ── Tablas ────────────────────────────────────────────────────────
   destino(p: PedidoExtraccion): string {
     return `${p.destinos} destino${p.destinos === 1 ? '' : 's'}`;
-  }
-
-  numero2(valor: number): string {
-    return formatoNumero(valor);
   }
 
   camposDetalle(p: PedidoExtraccion): SummaryCardField[] {
@@ -738,6 +757,11 @@ export class SolicitudExtraccionComponent {
     this.marcados.set(marcado ? this.pedidos().map((p) => p.codigo) : []);
   }
 
+  buscarEnTabla(texto: string): void {
+    this.busquedaTabla.set(texto);
+    this.pagPedidos.update((p) => ({ ...p, pagina: 1 }));
+  }
+
   quitarMarcados(): void {
     this.pedidos.update((lista) => lista.filter((p) => !this.marcados().includes(p.codigo)));
     this.marcados.set([]);
@@ -756,37 +780,21 @@ export class SolicitudExtraccionComponent {
 
   /** Cantidad de bienes de los pedidos que le tocan al operario. */
   bienesAsignados(codigo: string): number {
-    return (this.reparto().get(codigo) ?? []).reduce((s, p) => s + p.bienes, 0);
+    return this.pedidosDe(codigo).reduce((s, p) => s + p.bienes, 0);
   }
 
-  asignacionPrevista(codigo: string): string {
-    const pedidos = this.reparto().get(codigo);
-    if (!pedidos) return '—';
-    if (pedidos.length === 0) return 'Sin pedidos asignados';
-    const bienes = pedidos.reduce((s, p) => s + p.bienes, 0);
-    return `${pedidos.map((p) => p.codigo).join(', ')} · ${bienes} bienes`;
+  pedidosDe(codigo: string): PedidoExtraccion[] {
+    return this.reparto().get(codigo) ?? [];
   }
 
-  // ── Descargas ─────────────────────────────────────────────────────
-  /** Sin archivo real en la muestra: baja un texto con el contenido de la lista (o de todas, sin `operario`). */
-  /** Abre la lista de extracción de ejemplo (el mismo PDF para todas las listas). */
-  descargarListas(_operario?: string): void {
+  alternarLista(codigo: string): void {
+    this.listasAbiertas.update((a) => (a.includes(codigo) ? a.filter((c) => c !== codigo) : [...a, codigo]));
+  }
+
+  // ── Impresión ─────────────────────────────────────────────────────
+  /** Abre la lista de extracción de ejemplo para imprimirla (el mismo PDF para todas las listas). */
+  imprimirListas(_operario?: string): void {
     window.open(LISTA_EXTRACCION_PDF, '_blank', 'noopener');
-  }
-
-  descargarLpn(codigo?: string): void {
-    const filas = this.lpnGenerados().filter((l) => !codigo || l.codigo === codigo);
-    const texto = filas.map((l) => `${l.codigo}\nTipo: ${l.tipo}\nBienes: ${l.bienes}\nLista de extracción: ${l.le}\n`).join('\n');
-    this.descargar(texto, codigo ? `${codigo}.txt` : 'lpn-generados.txt');
-  }
-
-  private descargar(texto: string, nombre: string): void {
-    const url = URL.createObjectURL(new Blob([texto], { type: 'text/plain;charset=utf-8' }));
-    const enlace = document.createElement('a');
-    enlace.href = url;
-    enlace.download = nombre;
-    enlace.click();
-    URL.revokeObjectURL(url);
   }
 
   // ── Acciones ──────────────────────────────────────────────────────
@@ -808,13 +816,15 @@ export class SolicitudExtraccionComponent {
       this.id.set(guardada.id);
       void this.router.navigateByUrl(`${PROCESS_ROUTE}/solicitud/${guardada.id}`, { replaceUrl: true });
     }
-    this.aviso.set('La solicitud se grabó. Se generaron las listas de extracción.');
+    this.busquedaTabla.set('');
+    this.aviso.set('La solicitud se grabó correctamente.');
   }
 
   verificar(): void {
     this.store.verificar(this.id());
     this.modalVerificar.set(false);
-    this.aviso.set('El documento fue verificado.');
+    this.listasAbiertas.set(this.listas().slice(0, 1).map((l) => l.operario.codigo));
+    this.aviso.set('La solicitud se verificó y se aprobó automáticamente.');
   }
 
   eliminar(): void {

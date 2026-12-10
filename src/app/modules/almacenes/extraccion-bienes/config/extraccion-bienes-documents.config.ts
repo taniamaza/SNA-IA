@@ -47,8 +47,9 @@ const filterCampoOptions: DocumentsRecordsFilterOption[] = [
 
 const filterValorOptions: DocumentsRecordsFilterOption[] = [
   { label: ESTADO.ELABORADO, value: ESTADO.ELABORADO },
-  { label: ESTADO.VERIFICADO, value: ESTADO.VERIFICADO },
+  { label: ESTADO.APROBADO, value: ESTADO.APROBADO },
   { label: 'Creación', value: 'Creación' },
+  { label: 'Modificación', value: 'Modificación' },
 ];
 
 export const EXTRACCION_BIENES_DOCUMENTS_CONFIG: DocumentsRecordsConfig = {
@@ -67,8 +68,8 @@ export const EXTRACCION_BIENES_DOCUMENTS_CONFIG: DocumentsRecordsConfig = {
   recordRowActions: ACCIONES_REGISTRO,
   recordTrackKey: 'recordId',
   recordHistoryDocumentLabel: 'Solicitud de Extracción de bienes',
-  statusFilterOptions: [ESTADO.ELABORADO, ESTADO.VERIFICADO],
-  actionTypeFilterOptions: ['Creación'],
+  statusFilterOptions: [ESTADO.ELABORADO, ESTADO.APROBADO],
+  actionTypeFilterOptions: ['Creación', 'Modificación'],
   filterCampoOptions,
   filterValorOptions,
   fieldsMenuOptions: [{ label: 'Documento' }, { label: 'Tipo de acción' }, { label: 'Estado' }, { label: 'Fecha de registro' }, { label: 'Entidad' }],

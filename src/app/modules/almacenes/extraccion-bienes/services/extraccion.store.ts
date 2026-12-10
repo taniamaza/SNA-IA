@@ -1,6 +1,16 @@
 import { Injectable, signal } from '@angular/core';
 
-import { SOLICITUDES_MUESTRA, SolicitudExtraccion } from '../models/extraccion.model';
+import {
+  ListaExtraccion,
+  ModificacionExtraccion,
+  REGISTROS_MUESTRA,
+  RegistroExtraccion,
+  SOLICITUDES_MUESTRA,
+  SolicitudExtraccion,
+  aplicarReasignaciones,
+  conTotales,
+  mismaLista,
+} from '../models/extraccion.model';
 
 /** Datos de lo que se graba: todo menos lo que asigna el almacén (id, número, estado y fecha). */
 export type DatosSolicitudExtraccion = Omit<SolicitudExtraccion, 'id' | 'numero' | 'estado' | 'fecha' | 'entidad'>;
@@ -16,6 +26,8 @@ const hoy = (): string => new Date().toLocaleDateString('es-PE', { day: '2-digit
 @Injectable({ providedIn: 'root' })
 export class ExtraccionStore {
   readonly solicitudes = signal<SolicitudExtraccion[]>([...SOLICITUDES_MUESTRA]);
+  readonly registros = signal<RegistroExtraccion[]>([...REGISTROS_MUESTRA]);
+  readonly modificaciones = signal<ModificacionExtraccion[]>([]);
 
   obtener(id: string): SolicitudExtraccion | undefined {
     return this.solicitudes().find((s) => s.id === id);
@@ -42,11 +54,76 @@ export class ExtraccionStore {
     return nueva;
   }
 
+  /** Verificar aprueba automáticamente la solicitud. */
   verificar(id: string): void {
-    this.solicitudes.update((lista) => lista.map((s) => (s.id === id ? { ...s, estado: 'Verificado' as const } : s)));
+    this.solicitudes.update((lista) => lista.map((s) => (s.id === id ? { ...s, estado: 'Aprobado' as const } : s)));
   }
 
   eliminar(id: string): void {
     this.solicitudes.update((lista) => lista.filter((s) => s.id !== id));
+  }
+
+  // ── Registros y modificaciones (reasignación de operarios) ─────────
+  obtenerRegistro(numero: string): RegistroExtraccion | undefined {
+    return this.registros().find((r) => r.numero === numero);
+  }
+
+  obtenerModificacion(id: string): ModificacionExtraccion | undefined {
+    return this.modificaciones().find((m) => m.id === id);
+  }
+
+  /** Crea la modificación en estado Elaborado, o actualiza la que ya existe con ese `id`. */
+  grabarModificacion(
+    registro: string,
+    originales: ListaExtraccion[],
+    reasignaciones: Record<string, string>,
+    id?: string,
+  ): ModificacionExtraccion {
+    const listas = aplicarReasignaciones(originales, reasignaciones);
+    const existente = id ? this.obtenerModificacion(id) : undefined;
+    if (existente) {
+      const actualizada = { ...existente, reasignaciones, listas, estado: 'Elaborado' as const };
+      this.modificaciones.update((lista) => lista.map((m) => (m.id === existente.id ? actualizada : m)));
+      return actualizada;
+    }
+    const correlativo = this.modificaciones().length + 1;
+    const nueva: ModificacionExtraccion = {
+      id: `seb-m-${String(correlativo).padStart(4, '0')}`,
+      numero: `SEB-M-${String(correlativo).padStart(5, '0')}-2026-MEF-DGA`,
+      registro,
+      estado: 'Elaborado',
+      fecha: hoy(),
+      entidad: ENTIDAD,
+      originales,
+      reasignaciones,
+      listas,
+    };
+    this.modificaciones.update((lista) => [nueva, ...lista]);
+    return nueva;
+  }
+
+  /**
+   * Verificar aprueba automáticamente: las listas que cambiaron reciben un código LE nuevo, las demás conservan el
+   * suyo, y el registro pasa a tener las listas nuevas.
+   */
+  verificarModificacion(id: string): void {
+    const modificacion = this.obtenerModificacion(id);
+    const registro = modificacion && this.obtenerRegistro(modificacion.registro);
+    if (!modificacion || !registro) return;
+    let siguiente = this.ultimoLe() + 1;
+    const listas = modificacion.listas.map((l) =>
+      mismaLista(l, modificacion.originales) ? l : { ...l, le: `LE-2026-A-${String(siguiente++).padStart(3, '0')}` },
+    );
+    this.modificaciones.update((lista) => lista.map((m) => (m.id === id ? { ...m, listas, estado: 'Aprobado' as const } : m)));
+    this.registros.update((lista) => lista.map((r) => (r.numero === registro.numero ? conTotales({ ...r, listas }) : r)));
+  }
+
+  eliminarModificacion(id: string): void {
+    this.modificaciones.update((lista) => lista.filter((m) => m.id !== id));
+  }
+
+  private ultimoLe(): number {
+    const codigos = this.registros().flatMap((r) => r.listas.map((l) => Number(l.le.split('-').pop()) || 0));
+    return Math.max(0, ...codigos);
   }
 }
