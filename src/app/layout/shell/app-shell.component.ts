@@ -4,6 +4,7 @@ import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
 import { filter } from 'rxjs';
 
 import { CREATE_DOCUMENT_OPTIONS as CREATE_ACONDICIONAMIENTO, REQUEST_ROUTE as REQUEST_ACONDICIONAMIENTO } from '../../modules/almacenes/acondicionamiento-bienes/config/acondicionamiento-bienes.rutas';
+import { CREATE_DOCUMENT_OPTIONS as CREATE_DESPACHO, REQUEST_ROUTE as REQUEST_DESPACHO } from '../../modules/almacenes/despacho-bienes/config/despacho-bienes.rutas';
 import { CREATE_DOCUMENT_OPTIONS as CREATE_EXTRACCION, REQUEST_ROUTE as REQUEST_EXTRACCION } from '../../modules/almacenes/extraccion-bienes/config/extraccion-bienes.rutas';
 import { CREATE_DOCUMENT_OPTIONS, REQUEST_ROUTE } from '../../modules/tesoreria/cuentas-bancarias/config/cuentas-bancarias.rutas';
 import { CreateDocumentAccepted, CreateDocumentComponent, CreateDocumentProcessOption } from '../../shared/components/create-document/create-document.component';
@@ -152,7 +153,7 @@ export class AppShellComponent implements OnInit {
   adminMenuOpen = false;
 
   // Fallback en caso de que el API tarde o falle — la maqueta sigue funcional
-  private readonly fallbackOptions: CreateDocumentProcessOption[] = [...CREATE_DOCUMENT_OPTIONS, ...CREATE_EXTRACCION, ...CREATE_ACONDICIONAMIENTO];
+  private readonly fallbackOptions: CreateDocumentProcessOption[] = [...CREATE_DOCUMENT_OPTIONS, ...CREATE_EXTRACCION, ...CREATE_ACONDICIONAMIENTO, ...CREATE_DESPACHO];
 
   readonly createDocumentOptions = signal<CreateDocumentProcessOption[]>(this.fallbackOptions);
 
@@ -192,6 +193,10 @@ export class AppShellComponent implements OnInit {
       'acondicionamiento-bienes': {
         processRoute: REQUEST_ACONDICIONAMIENTO,
         tipoRoutes: { ACON: REQUEST_ACONDICIONAMIENTO },
+      },
+      'despacho-entrega-bienes': {
+        processRoute: REQUEST_DESPACHO,
+        tipoRoutes: { RDES: REQUEST_DESPACHO },
       },
     };
 

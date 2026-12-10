@@ -1,6 +1,6 @@
 import { Routes } from '@angular/router';
 
-/** Gestión de Almacenes: Extracción y Acondicionamiento de bienes (Documentos y registros y la solicitud), con datos de muestra. */
+/** Gestión de Almacenes: Extracción, Acondicionamiento y Despacho de bienes (Documentos y registros y la solicitud), con datos de muestra. */
 export const ALMACENES_ROUTES: Routes = [
   {
     path: 'procesos/extraccion-bienes',
@@ -36,6 +36,28 @@ export const ALMACENES_ROUTES: Routes = [
       import('./acondicionamiento-bienes/pages/solicitud/solicitud-acondicionamiento.component').then(
         (m) => m.SolicitudAcondicionamientoComponent,
       ),
+  },
+  {
+    path: 'procesos/despacho-entrega-bienes',
+    loadComponent: () =>
+      import('./despacho-bienes/pages/documents/despacho-bienes-documents.component').then(
+        (m) => m.DespachoBienesDocumentsComponent,
+      ),
+  },
+  {
+    path: 'procesos/despacho-entrega-bienes/solicitud',
+    loadComponent: () =>
+      import('./despacho-bienes/pages/solicitud/solicitud-despacho.component').then((m) => m.SolicitudDespachoComponent),
+  },
+  {
+    path: 'procesos/extraccion-bienes/modificacion/nueva/:registro',
+    loadComponent: () =>
+      import('./extraccion-bienes/pages/reasignacion/reasignacion-extraccion.component').then((m) => m.ReasignacionExtraccionComponent),
+  },
+  {
+    path: 'procesos/extraccion-bienes/modificacion/:id',
+    loadComponent: () =>
+      import('./extraccion-bienes/pages/reasignacion/reasignacion-extraccion.component').then((m) => m.ReasignacionExtraccionComponent),
   },
   {
     path: 'procesos/extraccion-bienes/solicitud/:id',

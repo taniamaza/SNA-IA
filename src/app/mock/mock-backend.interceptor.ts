@@ -158,6 +158,15 @@ const tiposDocumento: Manejador = () => ok([
     accionesPermitidas: [{ tipoAccion: 'creacion' }],
     proceso: { codigo: 'acondicionamiento-bienes', nombre: 'Acondicionamiento de bienes', modulo: 'almacenes' },
   },
+  {
+    id: 'td-rdes',
+    codigo: 'RDES',
+    nombre: 'Registro de despacho',
+    modulo: 'almacenes',
+    esActivo: true,
+    accionesPermitidas: [{ tipoAccion: 'creacion' }],
+    proceso: { codigo: 'despacho-entrega-bienes', nombre: 'Despacho y entrega de bienes', modulo: 'almacenes' },
+  },
 ]);
 
 // ─── Notificaciones ────────────────────────────────────────────────

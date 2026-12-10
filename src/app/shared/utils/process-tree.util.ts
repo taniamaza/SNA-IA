@@ -84,7 +84,7 @@ export const DEFAULT_PROCESS_TREE: ProcessMenuNode[] = [
     children: [
       { id: 'extraccion-bienes', label: 'Extracción de bienes', moduleRoute: '/procesos/extraccion-bienes' },
       { id: 'acondicionamiento-bienes', label: 'Acondicionamiento de bienes', moduleRoute: '/procesos/acondicionamiento-bienes' },
-      { id: 'despacho-entrega-bienes', label: 'Despacho y entrega de bienes', comingSoon: true },
+      { id: 'despacho-entrega-bienes', label: 'Despacho y entrega de bienes', moduleRoute: '/procesos/despacho-entrega-bienes' },
     ],
   },
 ];
